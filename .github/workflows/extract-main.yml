@@ -11,10 +11,24 @@ on:
       branch:
         required: true
         type: string
+      raw:
+        description: Whether the target has a vuls-data-raw repository to extract from
+        required: false
+        type: boolean
+        default: true
+      reads:
+        description: Other raw sources the extractor takes after the target's own, space-separated
+        required: false
+        type: string
+        default: ""
     secrets:
       LOCK_DEPLOY_KEY:
         description: Deploy key of the lock repository, for the guard (see guard-extracted.yml).
         required: false
+    outputs:
+      committed:
+        description: Whether the extract committed a change to the branch
+        value: ${{ jobs.extract.outputs.committed }}
   workflow_dispatch:
     inputs:
       target:
@@ -153,6 +167,15 @@ on:
         options:
           - main
           - nightly
+      raw:
+        description: Whether the target has a vuls-data-raw repository to extract from
+        required: true
+        default: true
+        type: boolean
+      reads:
+        description: "Other raw sources the extractor takes, as \"reads\" in sources.json lists them, space-separated"
+        required: false
+        type: string
 
 permissions: {}
 
@@ -172,6 +195,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       commit: ${{ steps.head.outputs.commit }}
+      committed: ${{ steps.commit.outputs.committed }}
     runs-on: ubuntu-latest
     steps:
       - name: Maximize build space
@@ -211,13 +235,34 @@ jobs:
           package: ./cmd/vuls-data-update
 
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-raw-${{ inputs.target }}
+        if: ${{ inputs.raw }}
         run: vuls-data-update dotgit pull --dir . --checkout main --restore ghcr.io/${{ github.repository }}:vuls-data-raw-${{ inputs.target }}
+
+      - name: Pull the other raw repositories the extractor reads
+        if: ${{ inputs.reads != '' }}
+        env:
+          READS: ${{ inputs.reads }}
+        run: |
+          for name in ${READS}; do
+            vuls-data-update dotgit pull --dir . --checkout main --restore ghcr.io/${{ github.repository }}:vuls-data-raw-${name}
+          done
 
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-extracted-${{ inputs.target }}
         run: vuls-data-update dotgit pull --dir . --checkout ${{ inputs.branch }} ghcr.io/${{ github.repository }}:vuls-data-extracted-${{ inputs.target }}
 
       - name: Extract
-        run: vuls-data-update extract ${{ inputs.target }} --dir ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }} ghcr.io/${{ github.repository }}/vuls-data-raw-${{ inputs.target }}
+        env:
+          RAW: ${{ inputs.raw }}
+          READS: ${{ inputs.reads }}
+        run: |
+          raws=()
+          if [[ "${RAW}" == "true" ]]; then
+            raws+=(ghcr.io/${{ github.repository }}/vuls-data-raw-${{ inputs.target }})
+          fi
+          for name in ${READS}; do
+            raws+=(ghcr.io/${{ github.repository }}/vuls-data-raw-${name})
+          done
+          vuls-data-update extract ${{ inputs.target }} --dir ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }} "${raws[@]}"
 
       - name: Set Git remote
         run: |
@@ -241,6 +286,7 @@ jobs:
           fi
 
       - name: Commit
+        id: commit
         uses: vulsio/vuls-data-db/.github/actions/commit@main
         with:
           dir: ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }}

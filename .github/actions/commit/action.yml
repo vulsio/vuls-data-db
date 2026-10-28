@@ -62,10 +62,16 @@ inputs:
     required: false
     default: vuls-data-update
 
+outputs:
+  committed:
+    description: '"true" when the step made a commit, empty when there was nothing to commit.'
+    value: ${{ steps.commit.outputs.committed }}
+
 runs:
   using: composite
   steps:
     - name: Commit ${{ inputs.dir }}
+      id: commit
       shell: bash
       env:
         DIR: ${{ inputs.dir }}
@@ -144,4 +150,5 @@ runs:
           -m "GitHub Actions: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/job/${CHECK_RUN_ID}" \
           --trailer "${key}: ${version}" \
           --trailer "Go-Version: ${go_version}"
+        echo "committed=true" >> "${GITHUB_OUTPUT}"
         git -C "${DIR}" log -1
