@@ -132,12 +132,13 @@ jobs:
           # A source is read the way `vuls db build` reads it: its type
           # names the object that holds its data, and only a dotgit has a
           # commit to set.
-          if ! repository=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.repository' "${lock}"); then
+          if ! repository=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.repository | select(type == "string" and . != "")' "${lock}"); then
             echo "::error::${TARGET} is not a dotgit source of db-${DB}.lock.json; adding a source is a pull request to the lock repository"
             exit 1
           fi
-          # Each row names the branch its commit is on.
-          if ! branch=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.branch' "${lock}"); then
+          # Each row names the branch its commit is on; an empty name is
+          # no branch to check `to` against.
+          if ! branch=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.branch | select(type == "string" and . != "")' "${lock}"); then
             echo "::error::${TARGET} has no branch in db-${DB}.lock.json"
             exit 1
           fi

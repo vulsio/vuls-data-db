@@ -149,9 +149,15 @@ jobs:
             # Fail closed: a source in a lock must say either that it has no
             # detection data (diff: false) or which fixtures exercise it
             # ("fixtures": [] for none: the DB diff runs, detection does not).
-            diff=$(jq -r --arg n "${NAME}" '.sources[$n] | if . == null then "missing" elif .diff == false then "false" elif has("fixtures") then "true" else "missing" end' db-guard.json)
+            # Anything but a list of globs would read as "no fixtures" below
+            # and skip detection, so it is refused here.
+            diff=$(jq -r --arg n "${NAME}" '.sources[$n] | if . == null then "missing" elif .diff == false then "false" elif has("fixtures") | not then "missing" elif (.fixtures | type == "array" and all(.[]; type == "string" and length > 0)) then "true" else "malformed" end' db-guard.json)
             if [ "${diff}" = "missing" ]; then
               echo "::error::${NAME} is in ${file} but db-guard.json .sources.${NAME} has neither \"diff\": false nor \"fixtures\""
+              exit 1
+            fi
+            if [ "${diff}" = "malformed" ]; then
+              echo "::error::db-guard.json .sources.${NAME}.fixtures is not a list of globs ([] for none)"
               exit 1
             fi
 
@@ -260,6 +266,15 @@ jobs:
           members=$(jq -c --arg n "${NAME}" '.sources as $s | ($s[$n].group // null) as $g | [$s | to_entries[] | select(.key == $n or ($g != null and .value.group == $g)) | .key]' db-guard.json)
           echo "members: ${members}"
           jq --argjson m "${members}" --arg n "${NAME}" --arg c "${BASE_COMMIT}" '.sources |= [.[] | select(.name as $x | $m | index($x)) | if .name == $n then .dotgit.commit = $c else . end]' "${LOCK}" > base.lock.json
+          # The other members of a group are built at their lock commits,
+          # the same on both sides. One without a commit would be built at
+          # whatever its branch head is at each build, and the two sides
+          # could then differ in more than ${NAME}.
+          unpinned=$(jq -r '[.sources[] | select(.type != "dotgit" or (.dotgit.commit | type) != "string" or (.dotgit.commit | test("^[0-9a-f]{40}$") | not)) | .name] | join(" ")' base.lock.json)
+          if [ -n "${unpinned}" ]; then
+            echo "::error::${LOCK}: not a dotgit with a 40-hex commit: ${unpinned}; ${NAME} is judged together with them, and every source of this lock has to be one"
+            exit 1
+          fi
           jq --arg n "${NAME}" --arg c "${HEAD_COMMIT}" '.sources |= map(if .name == $n then .dotgit.commit = $c else . end)' base.lock.json > target.lock.json
           cat base.lock.json target.lock.json
 
@@ -357,8 +372,9 @@ jobs:
       # The judgment a failed guard asks for is about this change, B..H, so
       # the command to approve it names both ends (approve.yml writes only
       # while the row is still at B, and sets exactly H). Printed only when
-      # the diff checks ran and failed (`completed`: the diff guard action
-      # also installs vuls0 and checks out fixtures, and a failure there
+      # the diff checks reached a verdict and it was a failure (`completed`:
+      # the diff guard action also installs vuls0 and checks out fixtures,
+      # and a failure there, or a diff that stopped on an error of its own,
       # judged nothing). A failure before the diff guard is not a change to
       # approve either: an H that does not descend from B, an H that
       # `vuls db build` cannot add (approving it would fail the DB build for
