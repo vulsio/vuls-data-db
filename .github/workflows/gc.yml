@@ -283,6 +283,17 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # A GC pulls the image, repacks it and force-pushes the whole .git, so
+    # whatever another writer pushed in between is dropped. For an
+    # extracted image that can be a commit a DB lock already names (the
+    # per-source guard moves the lock right after the extract), and the DB
+    # build then fails on it. The extract workflows that have a guard
+    # (extract-main.yml, extract-nvd-cve.yml,
+    # extract-redhat-rhel-csaf-or-vex.yml) use this group for the same
+    # image, so a GC and those extracts run one at a time.
+    concurrency:
+      group: dotgit-${{ inputs.repository }}:${{ inputs.tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Maximize build space

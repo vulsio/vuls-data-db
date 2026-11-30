@@ -40,9 +40,12 @@ jobs:
       contents: read
       packages: write
     # main and nightly live in the same image and the extract force-pushes
-    # the whole .git, so extracts of one image run one at a time.
+    # the whole .git, so writers of one image run one at a time: the
+    # extracts of both branches, and the Git GC (gc.yml), which is in the
+    # same group. A GC that pulled before an extract and pushed after it
+    # would drop the extract's commit, which the lock may already name.
     concurrency:
-      group: extract-${{ inputs.target }}-rhel
+      group: dotgit-${{ github.repository }}:vuls-data-extracted-${{ inputs.target }}-rhel
       cancel-in-progress: false
     outputs:
       commit: ${{ steps.head.outputs.commit }}
