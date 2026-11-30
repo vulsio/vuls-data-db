@@ -18,6 +18,9 @@ run-name: "Approve ${{ inputs.target }} ${{ inputs.from }}..${{ inputs.to }}${{ 
 # moved it meanwhile fails this run), and exactly `to` is set. One source per
 # run: each change is judged on its own, as the guard does.
 #
+# A source of the lock is {"name", "type": "dotgit", "dotgit": {"repository",
+# "branch", "commit"[, "hold"]}}; "the row" here is that dotgit object.
+#
 # `hold` keeps the row where this run puts it: the row gets "hold": true, in
 # the same write as its commit, and the guard leaves a held row alone
 # (guard-extracted.yml). `vuls db build` accepts the member and does not read
@@ -126,12 +129,15 @@ jobs:
         run: |
           set -euo pipefail
           lock="lock/db-${DB}.lock.json"
-          if ! repository=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n) | .repository' "${lock}"); then
-            echo "::error::${TARGET} is not in db-${DB}.lock.json; adding a source is a pull request to the lock repository"
+          # A source is read the way `vuls db build` reads it: its type
+          # names the object that holds its data, and only a dotgit has a
+          # commit to set.
+          if ! repository=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.repository' "${lock}"); then
+            echo "::error::${TARGET} is not a dotgit source of db-${DB}.lock.json; adding a source is a pull request to the lock repository"
             exit 1
           fi
           # Each row names the branch its commit is on.
-          if ! branch=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n) | .branch' "${lock}"); then
+          if ! branch=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.branch' "${lock}"); then
             echo "::error::${TARGET} has no branch in db-${DB}.lock.json"
             exit 1
           fi
@@ -226,8 +232,12 @@ jobs:
             git fetch --quiet origin "${branch}"
             git reset --quiet --hard "origin/${branch}"
 
-            current=$(jq -r --arg n "${TARGET}" '.sources[] | select(.name == $n) | .commit' "${lock}")
-            held=$(jq -r --arg n "${TARGET}" '.sources[] | select(.name == $n) | .hold == true' "${lock}")
+            current=$(jq -r --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.commit' "${lock}")
+            held=$(jq -r --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.hold == true' "${lock}")
+            if [ -z "${current}" ]; then
+              echo "::error::${lock}: ${TARGET} is not a dotgit source any more"
+              exit 1
+            fi
             if [ "${current}" = "${TO}" ] && [ "${held}" = "${HOLD}" ]; then
               echo "${lock}: ${TARGET} is already at ${TO} (hold: ${held})" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
@@ -244,7 +254,7 @@ jobs:
               fi
               exit 1
             fi
-            row=$(jq -r --arg n "${TARGET}" '.sources[] | select(.name == $n) | "\(.repository) \(.branch)"' "${lock}")
+            row=$(jq -r --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit | "\(.repository) \(.branch)"' "${lock}")
             if [ "${row}" != "${CHECKED_REPOSITORY} ${CHECKED_BRANCH}" ]; then
               echo "::error::${lock}: ${TARGET} is now '${row}', not '${CHECKED_REPOSITORY} ${CHECKED_BRANCH}' that ${TO} was checked against; run this again"
               exit 1
@@ -252,7 +262,7 @@ jobs:
 
             # The commit and the hold are one write, so no guard can read
             # the one without the other.
-            jq --arg n "${TARGET}" --arg c "${TO}" --argjson h "${HOLD}" '.sources |= map(if .name == $n then .commit = $c | if $h then .hold = true else del(.hold) end else . end)' "${lock}" > "${lock}.tmp"
+            jq --arg n "${TARGET}" --arg c "${TO}" --argjson h "${HOLD}" '.sources |= map(if .name == $n and .type == "dotgit" then .dotgit.commit = $c | if $h then .dotgit.hold = true else del(.dotgit.hold) end else . end)' "${lock}" > "${lock}.tmp"
             mv "${lock}.tmp" "${lock}"
             git add "${lock}"
             note=""

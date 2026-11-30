@@ -2,9 +2,11 @@ name: Guard Extracted
 
 # Per-source guard, called by the extract workflows right after an extracted
 # dotgit has been pushed. For every lock in the lock repository that lists
-# this source on this branch (each row of a lock names its branch), it
-# compares the source at the lock's commit (B, the baseline) with the commit
-# the extract just pushed (H):
+# this source as a dotgit on this branch, it compares the source at the
+# lock's commit (B, the baseline) with the commit the extract just pushed
+# (H). A source of a lock is {"name", "type": "dotgit", "dotgit":
+# {"repository", "branch", "commit"[, "hold"]}}: "the row" below is that
+# dotgit object.
 # two one-source dbs are built from the lock with `vuls db build` and run
 # through the diff-guard action. On a pass the lock's row is moved to H, so
 # the next DB build picks it up; on a fail the lock stays at B and this job
@@ -104,10 +106,24 @@ jobs:
               echo "::error::${file} is not a valid lock"
               exit 1
             fi
-            row=$(jq -c --arg n "${NAME}" '.sources[] | select(.name == $n)' "${lock}")
-            [ -n "${row}" ] || continue
-            # Every row names its branch. A row without one (a lock still in
-            # the shape with one branch for the whole lock) is an error, not
+            source=$(jq -c --arg n "${NAME}" '.sources[] | select(.name == $n)' "${lock}")
+            [ -n "${source}" ] || continue
+            # A source is read the way `vuls db build` reads it: its type
+            # names the object that holds its data. Only a dotgit comes from
+            # an extract, so a source of another type is not this run's. A
+            # source without a type (a lock in an older shape) is an error,
+            # not a source of another type.
+            type=$(jq -r '.type // ""' <<< "${source}")
+            if [ -z "${type}" ]; then
+              echo "::error::${file}: ${NAME} has no type"
+              exit 1
+            fi
+            if [ "${type}" != "dotgit" ]; then
+              echo "${file}: ${NAME} is of type ${type}, not a dotgit; not judged" | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            row=$(jq -c '.dotgit // {}' <<< "${source}")
+            # Every row names its branch. A row without one is an error, not
             # a row of another branch.
             branch=$(jq -r '.branch // ""' <<< "${row}")
             if [ -z "${branch}" ]; then
@@ -236,15 +252,15 @@ jobs:
           LOCK: lock/${{ matrix.lock }}
         run: |
           set -euo pipefail
-          row=$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n) | "\(.repository) \(.branch)"' "${LOCK}")
+          row=$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit | "\(.repository) \(.branch)"' "${LOCK}")
           if [ "${row}" != "${REPOSITORY} ${BRANCH}" ]; then
             echo "::error::${NAME} is now '${row}' in the lock, not '${REPOSITORY} ${BRANCH}' as planned; left for the next extract"
             exit 1
           fi
           members=$(jq -c --arg n "${NAME}" '.sources as $s | ($s[$n].group // null) as $g | [$s | to_entries[] | select(.key == $n or ($g != null and .value.group == $g)) | .key]' db-guard.json)
           echo "members: ${members}"
-          jq --argjson m "${members}" --arg n "${NAME}" --arg c "${BASE_COMMIT}" '.sources |= [.[] | select(.name as $x | $m | index($x)) | if .name == $n then .commit = $c else . end]' "${LOCK}" > base.lock.json
-          jq --arg n "${NAME}" --arg c "${HEAD_COMMIT}" '.sources |= map(if .name == $n then .commit = $c else . end)' base.lock.json > target.lock.json
+          jq --argjson m "${members}" --arg n "${NAME}" --arg c "${BASE_COMMIT}" '.sources |= [.[] | select(.name as $x | $m | index($x)) | if .name == $n then .dotgit.commit = $c else . end]' "${LOCK}" > base.lock.json
+          jq --arg n "${NAME}" --arg c "${HEAD_COMMIT}" '.sources |= map(if .name == $n then .dotgit.commit = $c else . end)' base.lock.json > target.lock.json
           cat base.lock.json target.lock.json
 
       - name: Set up Go 1.x
@@ -428,12 +444,12 @@ jobs:
 
             # A hold set while the guard ran (approve.yml) wins, even over a
             # row that is still at B.
-            if [ "$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n) | .hold == true' "${LOCK}")" = "true" ]; then
+            if [ "$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.hold == true' "${LOCK}")" = "true" ]; then
               echo "::warning::${LOCK}: ${NAME} was held while the guard ran; the row is left alone"
               exit 0
             fi
 
-            current=$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n) | .commit' "${LOCK}")
+            current=$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.commit' "${LOCK}")
             if [ "${current}" = "${HEAD_COMMIT}" ]; then
               echo "${LOCK}: ${NAME} is already at ${HEAD_COMMIT}"
               exit 0
@@ -442,13 +458,13 @@ jobs:
               echo "::error::${LOCK}: ${NAME} moved from ${BASE_COMMIT} to '${current}' while the guard ran; left for the next extract"
               exit 1
             fi
-            row=$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n) | "\(.repository) \(.branch)"' "${LOCK}")
+            row=$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit | "\(.repository) \(.branch)"' "${LOCK}")
             if [ "${row}" != "${REPOSITORY} ${BRANCH}" ]; then
               echo "::error::${LOCK}: ${NAME} is now '${row}', not '${REPOSITORY} ${BRANCH}' as judged; left for the next extract"
               exit 1
             fi
 
-            jq --arg n "${NAME}" --arg c "${HEAD_COMMIT}" '.sources |= map(if .name == $n then .commit = $c else . end)' "${LOCK}" > "${LOCK}.tmp"
+            jq --arg n "${NAME}" --arg c "${HEAD_COMMIT}" '.sources |= map(if .name == $n and .type == "dotgit" then .dotgit.commit = $c else . end)' "${LOCK}" > "${LOCK}.tmp"
             mv "${LOCK}.tmp" "${LOCK}"
             git add "${LOCK}"
             git commit --quiet -m "guard: ${NAME} ${BASE_COMMIT:0:12}..${HEAD_COMMIT:0:12} (${DB})" -m "Approved by the per-source guard: ${RUN_URL}"
