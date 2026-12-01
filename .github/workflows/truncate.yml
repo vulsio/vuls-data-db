@@ -128,6 +128,15 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # Like the GC before it, this pulls the image and force-pushes the
+    # whole .git, so it shares the image's group with the extracts and
+    # gc.yml (see there): an extract pushed in between would be dropped,
+    # and with it a commit a DB lock may already name. This is about a
+    # push in between only; the truncate itself can still cut off a commit
+    # a lock names.
+    concurrency:
+      group: dotgit-${{ github.repository }}:${{ inputs.tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     needs: [check-after-gc]
     if: ${{ needs.check-after-gc.outputs.exceeded == 'true' }}
