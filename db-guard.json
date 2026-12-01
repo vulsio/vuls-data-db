@@ -4,8 +4,7 @@
     "nightly": {
       "workflow": "db-nightly.yml",
       "tags": ["nightly"],
-      "vuls2": "nightly",
-      "vuls0_old_ref": "f7331a921fd3237bca383d28a241c03c085301de"
+      "vuls2": "nightly"
     }
   },
   "thresholds": {

@@ -227,7 +227,6 @@ jobs:
           set -euo pipefail
           {
             echo "vuls2=$(jq -r --arg db "${DB}" '.dbs[$db].vuls2' db-guard.json)"
-            echo "vuls0_old_ref=$(jq -r --arg db "${DB}" '.dbs[$db].vuls0_old_ref' db-guard.json)"
             echo "fixtures<<EOF"
             jq -r --arg n "${NAME}" '.sources[$n].fixtures // [] | .[]' db-guard.json
             echo "EOF"
@@ -289,10 +288,13 @@ jobs:
         with:
           package: github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@nightly
 
-      # The row only moves forward: H must descend from B. `plan` reads the
-      # lock afresh on every attempt, but a re-run of the guard alone (the
-      # extract job is not re-run and keeps its output) still carries the H
-      # of its own run. Once a newer run has moved the row past that H, the
+      # The row only moves forward: H must descend from B. A re-run of the
+      # guard alone (the extract job is not re-run and keeps its output)
+      # still carries the H of its own run, whatever B it has: "Re-run all
+      # jobs" runs `plan` again, which reads the lock afresh, and "Re-run
+      # failed jobs" keeps the B of a `plan` that succeeded (the
+      # compare-and-swap in the lock job then stops a row that is no longer
+      # at that B). Once a newer run has moved the row past that H, the
       # re-run would judge the change backwards, and pass: the reverse of one
       # extract usually stays under the thresholds, and both commits are on
       # the branch, which is all `vuls db build` asks. A branch that was
@@ -363,7 +365,8 @@ jobs:
           target_db: ./vuls.db
           baseline_db: ./baseline.db
           fixtures: ${{ steps.config.outputs.fixtures }}
-          vuls0_old_ref: ${{ steps.config.outputs.vuls0_old_ref }}
+          # `vuls0_old_ref` is not passed: the action's default applies, as
+          # for db-main.yml, so one bump there reaches both.
           db_rate_thresholds: ${{ steps.config.outputs.db_defaults }}
           db_rate_threshold_overrides: ${{ steps.config.outputs.db_overrides }}
           detection_rate_thresholds: ${{ steps.config.outputs.detection_defaults }}
