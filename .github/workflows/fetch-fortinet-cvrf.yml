@@ -29,7 +29,10 @@ jobs:
             exit 0
           fi
 
-          if [[ $(( ${{ github.run_number }} % 15 )) -eq 0 ]]; then
+          # About once a week, as every 15th run of the 12 h Fetch All did:
+          # the first run on Monday (UTC). Pipelines counts its runs across
+          # every tier, so its run number cannot tell this source's runs.
+          if [[ $(date -u +%u) -eq 1 && $(date -u +%-H) -lt 6 ]]; then
             echo "fetch_all=true" >> $GITHUB_OUTPUT
           fi
 
