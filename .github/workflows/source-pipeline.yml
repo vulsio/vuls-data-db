@@ -226,6 +226,10 @@ jobs:
       branch: nightly
       raw: ${{ fromJSON(inputs.source).fetch != 'none' }}
       reads: ${{ fromJSON(inputs.source).reads }}
+    # The guard after a nightly extract moves the source in the nightly
+    # DB's lock; see guard-extracted.yml.
+    secrets:
+      LOCK_DEPLOY_KEY: ${{ secrets.LOCK_DEPLOY_KEY }}
 
   extract-redhat-nightly:
     name: Extract@nightly
@@ -239,57 +243,57 @@ jobs:
       target: ${{ fromJSON(inputs.source).name }}
       branch: nightly
       reads: ${{ fromJSON(inputs.source).reads }}
+    # The guard after a nightly extract moves the source in the nightly
+    # DB's lock; see guard-extracted.yml.
+    secrets:
+      LOCK_DEPLOY_KEY: ${{ secrets.LOCK_DEPLOY_KEY }}
 
+  # DB(Nightly) builds from its lock, which the guard after each nightly
+  # extract moves, so only DB(Main) is requested here.
   db:
-    name: Request DB builds
-    needs: [extract, extract-redhat, extract-nightly, extract-redhat-nightly]
-    if: ${{ !cancelled() && (contains(needs.*.outputs.committed, 'true') || contains(needs.*.outputs.rhel-committed, 'true')) }}
+    name: Request DB build
+    needs: [extract, extract-redhat]
+    if: ${{ !cancelled() && (needs.extract.outputs.committed == 'true' || needs.extract-redhat.outputs.committed == 'true' || needs.extract-redhat.outputs.rhel-committed == 'true') }}
     permissions:
       actions: write
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the DB makefiles
+      - name: Check out db-main.mk
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          sparse-checkout: |
-            db-main.mk
-            db-nightly.mk
+          sparse-checkout: db-main.mk
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
       # A build pulls every repository as it starts, so one that has not
       # started yet already takes this commit. Requesting another would only
       # replace it in the DB workflow's concurrency group.
-      - name: Request the builds that take what was committed
+      - name: Request the build if it takes what was committed
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           REPO: vuls-data-extracted-${{ fromJSON(inputs.source).name }}
           MAIN: ${{ needs.extract.outputs.committed || needs.extract-redhat.outputs.committed }}
           MAIN_RHEL: ${{ needs.extract-redhat.outputs.rhel-committed }}
-          NIGHTLY: ${{ needs.extract-nightly.outputs.committed || needs.extract-redhat-nightly.outputs.committed }}
-          NIGHTLY_RHEL: ${{ needs.extract-redhat-nightly.outputs.rhel-committed }}
         run: |
           set -euo pipefail
 
-          request() {
-            local committed=$1 repo=$2 makefile=$3 workflow=$4
-
-            if [[ "${committed}" != "true" ]] || ! grep -qP "^\t.* REPO=${repo} " "${makefile}"; then
-              return 0
-            fi
-            if [[ $(gh run list --workflow "${workflow}" --json status --jq 'map(select(.status != "in_progress" and .status != "completed")) | length') -gt 0 ]]; then
-              echo "${workflow} has a build waiting to start already"
-              return 0
-            fi
-            gh workflow run "${workflow}" --ref main
+          # The build takes the repository's branch only where db-main.mk
+          # passes BRANCH on; a repository pinned to a commit there does not
+          # change the build when the branch moves.
+          takes() {
+            grep -qF " REPO=$1 BRANCH=\${BRANCH} " db-main.mk
           }
 
-          request "${MAIN}" "${REPO}" db-main.mk db-main.yml
-          request "${MAIN_RHEL}" "${REPO}-rhel" db-main.mk db-main.yml
-          request "${NIGHTLY}" "${REPO}" db-nightly.mk db-nightly.yml
-          request "${NIGHTLY_RHEL}" "${REPO}-rhel" db-nightly.mk db-nightly.yml
+          if ! { [[ "${MAIN}" == "true" ]] && takes "${REPO}"; } && ! { [[ "${MAIN_RHEL}" == "true" ]] && takes "${REPO}-rhel"; }; then
+            exit 0
+          fi
+          if [[ $(gh run list --workflow db-main.yml --json status --jq 'map(select(.status != "in_progress" and .status != "completed")) | length') -gt 0 ]]; then
+            echo "db-main.yml has a build waiting to start already"
+            exit 0
+          fi
+          gh workflow run db-main.yml --ref main
 
   # The extracts read the raw repository from their own copy, so archiving it
   # need not wait for them.

@@ -3,9 +3,9 @@ name: Pipelines
 run-name: "Pipelines (${{ github.event.schedule || inputs.sources }})"
 
 # Runs every source in sources.json through its own pipeline
-# (source-pipeline.yml): fetch, extract, request the DB builds that take it,
-# then archive and truncate. A source moves on as soon as its own fetch is
-# done, instead of waiting for every other source.
+# (source-pipeline.yml): fetch, extract, request the DB(Main) build if it
+# takes the source, then archive and truncate. A source moves on as soon as
+# its own fetch is done, instead of waiting for every other source.
 #
 # sources.json holds one object per source, for vuls-data-raw-<name> and
 # vuls-data-extracted-<name>:
