@@ -90,7 +90,11 @@ jobs:
       # This is a stopgap, as the fetcher's is: once upstream serves the file
       # with content again, the fetch fails with "remove it from emptyFiles",
       # and this workflow goes with that entry, anolis-oval returning to the
-      # fetch-main matrix.
+      # fetch-main matrix. Take both out in the same round, the fetcher's entry
+      # first: back in the matrix while the entry is on main and the file still
+      # empty, a run commits the deletion of 8/; left here after the entry is
+      # gone, this step would bring back the 2026-11-26 tree if upstream ever
+      # dropped version 8 for good.
       #
       # Restore 8/ from a pinned commit rather than from the index, as
       # fetch-amazon.yml does for 2022/: the index only carries the tree until
