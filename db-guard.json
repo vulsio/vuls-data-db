@@ -1,5 +1,6 @@
 {
   "lock_repository": "vulsio/vuls-nightly-db",
+  "lock_vuls2": {"commit": "fa166fbe790d3f625103f0d30c6685df61514877", "go": "1.27.3"},
   "dbs": {
     "nightly": {
       "workflow": "db-nightly.yml",
