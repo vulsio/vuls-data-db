@@ -137,11 +137,10 @@ jobs:
           echo "restored $(git -C "${dir}" ls-files -- "${RESTORE_PATH}" | wc -l) file(s) under ${RESTORE_PATH}/ from ${RESTORE_SNAPSHOT}"
 
       - name: Commit
-        run: |
-          if [[ -n $(git -C ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval status --porcelain) ]]; then
-            git -C ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval add .
-            git -C ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval commit -m "update" -m "GitHub Actions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ job.check_run_id }}"
-          fi
+        uses: vulsio/vuls-data-db/.github/actions/commit@main
+        with:
+          dir: ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval
+          check-run-id: ${{ job.check_run_id }}
 
       - name: Create dotgit tarball
         run: vuls-data-update dotgit compress ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval
