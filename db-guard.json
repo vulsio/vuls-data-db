@@ -43,6 +43,7 @@
     "microsoft-bulletin": {"fixtures": ["windows_*"], "group": "microsoft"},
     "microsoft-cvrf": {"fixtures": ["windows_*"], "group": "microsoft"},
     "microsoft-msuc": {"fixtures": ["windows_*"], "group": "microsoft"},
+    "microsoft-office-c2r": {"fixtures": ["windows_*"], "group": "microsoft"},
     "microsoft-servicing": {"fixtures": ["windows_*"], "group": "microsoft"},
     "microsoft-wsusscn2": {"fixtures": ["windows_*"], "group": "microsoft"},
     "mitre-attack": {"diff": false},
