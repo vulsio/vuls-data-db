@@ -7283,26 +7283,6 @@
     ]
   },
   {
-    "name": "silverlight",
-    "comment": "Silverlight. not a version shard: nothing in these KBs' product records names a version to shard on. Mixed provenance: seeds from the wsusscn2 snapshot, from supersedes lists, and from advisories that name a KB neither carries.",
-    "target": [
-      "KB2512827",
-      "KB2617986",
-      "KB2636927",
-      "KB2668562",
-      "KB3056819",
-      "KB3080333",
-      "KB3106614",
-      "KB3126036",
-      "KB3182373",
-      "KB3193713",
-      "KB4013867",
-      "KB4017094",
-      "KB4023307",
-      "KB4481252"
-    ]
-  },
-  {
     "name": "defender",
     "comment": "Defender, Forefront and System Center. not a version shard: nothing in these KBs' product records names a version to shard on. Mixed provenance: seeds from the wsusscn2 snapshot, from supersedes lists, and from advisories that name a KB neither carries.",
     "target": [
