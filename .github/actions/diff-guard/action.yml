@@ -180,7 +180,7 @@ inputs:
   vuls0_old_ref:
     description: future-architect/vuls commit SHA for the older-binary detection check.
     required: false
-    default: 031f637cadf5f0c26b3387578172d9c8aa4afcd6 # v0.42.1-0.20261028023522-031f637cadf5
+    default: 5ab58516f67bb9713ffdc4ff80df670e631cac26 # v0.43.0
 
 outputs:
   completed:
