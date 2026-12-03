@@ -11,15 +11,14 @@
     "db": {
       "defaults": ["added:30", "changed:10", "removed:10"],
       "overrides": [
-        "microsoft/microsoft-msuc=added:35",
         "microsoft/microsoft-msuc=changed:30",
-        "microsoft/microsoft-wsusscn2=added:35",
-        "microsoft/microsoft-wsusscn2=changed:25"
+        "microsoft/microsoft-wsusscn2=changed:20",
+        "suse.linux.enterprise:16/suse-oval=changed:40"
       ]
     },
     "detection": {
       "defaults": ["added:30", "removed:5"],
-      "overrides": ["ubuntu_2604=added:50"]
+      "overrides": []
     }
   },
   "sources": {
