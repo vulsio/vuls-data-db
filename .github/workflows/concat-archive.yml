@@ -174,8 +174,8 @@ jobs:
           # and Archive or Git GC dispatched for the source.
           no_other_writers() {
             local found=0 workflow status
-            # Archive Raw goes away with vulsio/vuls-data-db#266, and
-            # `gh run list` fails on a workflow the repository does not have.
+            # `gh run list` fails on a workflow the repository has never had
+            # (Archive Raw goes away with vulsio/vuls-data-db#266).
             gh workflow list --all --limit 1000 --json path --jq '.[].path' > workflows.txt
             for workflow in archive-raw.yml archive.yml gc.yml; do
               if ! grep -qx ".github/workflows/${workflow}" workflows.txt; then
@@ -421,11 +421,11 @@ jobs:
         if: ${{ always() && !inputs.dry-run }}
         run: |
           set -euo pipefail
-          source "${RUNNER_TEMP}/helpers.sh"
 
           if [[ ! -s pushed.tsv ]]; then
             exit 0
           fi
+          source "${RUNNER_TEMP}/helpers.sh"
           {
             echo
             echo "Put a tag back with the Tag workflow and its digest above. It restores a version the cleanup has deleted, for 30 days."
