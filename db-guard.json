@@ -18,12 +18,7 @@
     },
     "detection": {
       "defaults": ["added:30", "removed:5"],
-      "overrides": [
-        "cpe_fortinet/vulncheck-nist-nvd2=removed:50",
-        "cpe_nvd/jvn-feed-rss=removed:25",
-        "cpe_nvd/vulncheck-nist-nvd2=added:100",
-        "cpe_nvd/vulncheck-nist-nvd2=removed:40"
-      ]
+      "overrides": []
     }
   },
   "sources": {
