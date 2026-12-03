@@ -120,10 +120,7 @@ jobs:
         microsoft/microsoft-wsusscn2=changed:20
         suse.linux.enterprise:16/suse-oval=changed:40
       DETECTION_RATE_THRESHOLD_OVERRIDES: |
-        cpe_fortinet/vulncheck-nist-nvd2=removed:50
-        cpe_nvd/jvn-feed-rss=removed:25
         cpe_nvd/vulncheck-nist-nvd2=added:100
-        cpe_nvd/vulncheck-nist-nvd2=removed:40
     steps:
       - name: Maximize build space
         uses: AdityaGarg8/remove-unwanted-software@90e01b21170618765a73370fcc3abbd1684a7793 # v5
