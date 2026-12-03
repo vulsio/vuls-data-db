@@ -35,8 +35,11 @@ name: Concat Archive
 #   gh workflow run concat-archive.yml -f source=redhat-vex-v1 -f from=1 -f to=30
 #   gh workflow run concat-archive.yml -f source=redhat-vex-v1 -f from=30 -f to=60 ...
 #
-# A run that stops between pushing a group and untagging its inputs can be run
-# again over the same range: the group it pushed is one of the inputs then.
+# A run that stops after pushing a group and before untagging any of its
+# inputs can be run again over the same range: the group it pushed is one of
+# the inputs then. One that stops partway through untagging a group's inputs
+# cannot (the first of them is gone, and the group no longer joins with what
+# is left): untag the rest with untag.yml; the group holds all of them.
 # `registry untag` moves the tag to an empty manifest before deleting that
 # manifest; if the delete fails, the tag stays on it, which the List step
 # reports as a tag without a dotgit layer. Remove it with untag.yml.
@@ -82,9 +85,11 @@ permissions: {}
 jobs:
   concat:
     name: Concat vuls-data-raw-${{ inputs.source }}-archive-{${{ inputs.from }}..${{ inputs.to }}}
-    # The source pipelines hold this group from fetch through archive, so an
-    # archive of the source is never made while its archives are rewritten.
-    # A pending run waits in line rather than replacing a pending pipeline.
+    # Once the source pipelines hold this group from fetch through archive
+    # (vulsio/vuls-data-db#266), an archive of the source is never made while
+    # its archives are rewritten; until then, the check of running workflows
+    # below is what keeps them apart. A pending run waits in line rather than
+    # replacing a pending pipeline.
     # Git GC holds a lock of its own per tag; see the header for how the run
     # keeps clear of it.
     concurrency:
@@ -169,7 +174,13 @@ jobs:
           # and Archive or Git GC dispatched for the source.
           no_other_writers() {
             local found=0 workflow status
+            # Archive Raw goes away with vulsio/vuls-data-db#266, and
+            # `gh run list` fails on a workflow the repository does not have.
+            gh workflow list --all --limit 1000 --json path --jq '.[].path' > workflows.txt
             for workflow in archive-raw.yml archive.yml gc.yml; do
+              if ! grep -qx ".github/workflows/${workflow}" workflows.txt; then
+                continue
+              fi
               for status in queued in_progress waiting requested pending; do
                 gh run list --workflow "${workflow}" --status "${status}" --limit 100 --json displayTitle,url \
                   --jq '.[] | [.displayTitle, .url] | @tsv' > runs.tsv
@@ -363,6 +374,10 @@ jobs:
             vuls-data-update dotgit registry push --force --token "${REGISTRY_TOKEN}" "${PACKAGE}:${name}" "${name}.tar.zst"
             rm "${name}.tar.zst"
             joined=$(digest_now "${name}")
+            if [[ -z "${joined}" || "${joined}" == "$(listed_digest "${name}")" ]]; then
+              echo "::error::${PACKAGE}:${name} is listed as ${joined:-nothing} after the push, not as a new digest. Nothing of it was untagged; dispatch this again"
+              exit 1
+            fi
             printf '%s\t%s\n' "${name}" "${joined}" >> pushed.tsv
             echo "- \`${name}\`: pushed \`${joined}\` over \`$(listed_digest "${name}")\`" >> "${GITHUB_STEP_SUMMARY}"
 
@@ -399,13 +414,23 @@ jobs:
             done
           done
 
+      # Also after a failure in a later group: a writer that started after the
+      # checks above could still push over a group already done. Say so while
+      # its inputs can be put back.
+      - name: Check the groups pushed
+        if: ${{ always() && !inputs.dry-run }}
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/helpers.sh"
+
+          if [[ ! -s pushed.tsv ]]; then
+            exit 0
+          fi
           {
             echo
             echo "Put a tag back with the Tag workflow and its digest above. It restores a version the cleanup has deleted, for 30 days."
           } >> "${GITHUB_STEP_SUMMARY}"
 
-          # A writer that started after the checks above could still push
-          # over a group. Say so while the inputs can be put back.
           archive_tags > now.tsv
           moved=0
           while IFS=$'\t' read -r name joined; do
