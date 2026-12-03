@@ -1,0 +1,149 @@
+name: Fetch Anolis OVAL
+
+run-name: "Fetch vuls-data-raw-anolis-oval by @${{ github.actor }}"
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  fetch:
+    name: Fetch vuls-data-raw-anolis-oval
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Maximize build space
+        uses: AdityaGarg8/remove-unwanted-software@90e01b21170618765a73370fcc3abbd1684a7793 # v5
+        with:
+          remove-dotnet: "true"
+          remove-android: "true"
+          remove-haskell: "true"
+          remove-codeql: "true"
+          remove-docker-images: "true"
+          remove-large-packages: "false"
+          remove-cached-tools: "true"
+          remove-swapfile: "true"
+
+      - name: Set global git config
+        run: |
+          git config --global gc.auto 0
+          git config --global maintenance.auto false
+          git config --global init.defaultBranch main
+          git config --global user.email "action@github.com"
+          git config --global user.name "GitHub Action"
+
+      - name: Check out code into the Go module directory
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: MaineK00n/vuls-data-update
+          ref: main
+
+      - name: Set up Go 1.x
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: "go.mod"
+
+      - name: Install vuls-data-update
+        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        with:
+          package: ./cmd/vuls-data-update
+
+      - name: Pull ghcr.io/${{ github.repository }}:vuls-data-raw-anolis-oval
+        run: vuls-data-update dotgit pull --dir . --checkout main ghcr.io/${{ github.repository }}:vuls-data-raw-anolis-oval
+
+      - name: Fetch
+        run: vuls-data-update fetch anolis-oval --dir ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval
+
+      - name: Set Git remote
+        run: |
+          if git -C ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval remote | grep -q "^origin$"; then
+            git -C ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval remote set-url origin ghcr.io/${{ github.repository }}:vuls-data-raw-anolis-oval
+          else
+            git -C ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval remote add origin ghcr.io/${{ github.repository }}:vuls-data-raw-anolis-oval
+          fi
+
+      # A run that writes nothing leaves the repository empty, and committing
+      # that is a green run that quietly dropped the data. Stop before the
+      # commit -- and before any restore, which would put the files back and
+      # hide it.
+      - name: Ensure the repository was left populated
+        run: |
+          set -euo pipefail
+
+          if [[ -z $(find ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval -name .git -prune -o -type f -print -quit) ]]; then
+            echo "::error::no files left on disk in ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval. refusing to commit an empty repository"
+            exit 1
+          fi
+
+      # Upstream has served anolis-8.oval.xml empty since at least 2026-11-29:
+      # its list gives the file a size of 0.0, and the file answers 200 with no
+      # body, though it is regenerated every day. The fetcher skips it and
+      # keeps an 8/ already on disk (MaineK00n/vuls-data-update#1106), but the
+      # dotgit pull leaves the worktree empty, so without this step the commit
+      # would record the whole of 8/ as deleted, as if Anolis OS 8 had been
+      # withdrawn.
+      #
+      # This is a stopgap, as the fetcher's is: once upstream serves the file
+      # with content again, the fetch fails with "remove it from emptyFiles",
+      # and this workflow goes with that entry, anolis-oval returning to the
+      # fetch-main matrix. Take both out in the same round, the fetcher's entry
+      # first: back in the matrix while the entry is on main and the file still
+      # empty, a run commits the deletion of 8/; left here after the entry is
+      # gone, this step would bring back the 2026-11-26 tree if upstream ever
+      # dropped version 8 for good.
+      #
+      # Restore 8/ from a pinned commit rather than from the index, as
+      # fetch-amazon.yml does for 2022/: the index only carries the tree until
+      # the first commit without it, after which a restore from it is a silent
+      # no-op. If a restore is needed and the snapshot is gone from this tag's
+      # history, the step hard-fails -- re-point it at a commit that still
+      # carries 8/ rather than restoring nothing.
+      - name: Restore the Anolis OS 8 tree
+        env:
+          # vuls-data-raw-anolis-oval "update" of 2026-11-26T20:47:29Z (run
+          # 45892126093), the last commit that changed 8/ before upstream began
+          # serving anolis-8.oval.xml empty. Its 8/ holds 1883 definitions.
+          RESTORE_SNAPSHOT: 0ec9068696b5c112cd95ac33552ab71edec14abf
+          RESTORE_PATH: "8"
+        run: |
+          set -euo pipefail
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval"
+
+          # The dotgit pull leaves the worktree empty and the fetcher does not
+          # write 8/ while the file is empty (it only keeps one already on
+          # disk), so a populated 8/ here was on disk before the fetch. Nothing
+          # to restore, and no reason to require the snapshot.
+          if [[ -d "${dir}/${RESTORE_PATH}" && -n $(find "${dir}/${RESTORE_PATH}" -type f -print -quit) ]]; then
+            echo "::warning::${RESTORE_PATH}/ was already on disk before the fetch; nothing to restore"
+            exit 0
+          fi
+
+          if ! git -C "${dir}" rev-parse --verify -q "${RESTORE_SNAPSHOT}^{commit}" > /dev/null; then
+            echo "::error::restore snapshot ${RESTORE_SNAPSHOT} is not present in ${dir} (truncated out of history?); re-point RESTORE_SNAPSHOT at a commit that still carries ${RESTORE_PATH}/"
+            exit 1
+          fi
+          if [[ "$(git -C "${dir}" cat-file -t "${RESTORE_SNAPSHOT}:${RESTORE_PATH}" 2> /dev/null || true)" != "tree" ]]; then
+            echo "::error::restore snapshot ${RESTORE_SNAPSHOT} does not carry ${RESTORE_PATH}/ as a directory; fix RESTORE_SNAPSHOT"
+            exit 1
+          fi
+
+          # Restore to both the index and the worktree so the recovered tree
+          # is committed even if the later Commit step's staging changes.
+          git -C "${dir}" restore --staged --worktree --source="${RESTORE_SNAPSHOT}" -- "${RESTORE_PATH}"
+          echo "restored $(git -C "${dir}" ls-files -- "${RESTORE_PATH}" | wc -l) file(s) under ${RESTORE_PATH}/ from ${RESTORE_SNAPSHOT}"
+
+      - name: Commit
+        uses: vulsio/vuls-data-db/.github/actions/commit@main
+        with:
+          dir: ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval
+          check-run-id: ${{ job.check_run_id }}
+
+      - name: Create dotgit tarball
+        run: vuls-data-update dotgit compress ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval
+
+      - name: Push ghcr.io/${{ github.repository }}:vuls-data-raw-anolis-oval
+        run: vuls-data-update dotgit registry push --force --token ${{ secrets.GITHUB_TOKEN }} ghcr.io/${{ github.repository }}:vuls-data-raw-anolis-oval vuls-data-raw-anolis-oval.tar.zst
