@@ -122,7 +122,7 @@ jobs:
       DETECTION_RATE_THRESHOLD_OVERRIDES: |
         cpe_fortinet/vulncheck-nist-nvd2=removed:50
         cpe_nvd/jvn-feed-rss=removed:25
-        cpe_nvd/vulncheck-nist-nvd2=added:120
+        cpe_nvd/vulncheck-nist-nvd2=added:100
         cpe_nvd/vulncheck-nist-nvd2=removed:40
     steps:
       - name: Maximize build space
