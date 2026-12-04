@@ -1,6 +1,6 @@
 ## Save the RHEL package manifest pages
 
-Red Hat revises the RHEL package manifest at each minor release, in May and November. docs.redhat.com refuses CI, so the pages the tables are read from are saved by hand, and kept in `origin/` of the raw repository `vuls-data-raw-redhat-package-manifest`. This issue is filed automatically in June and December. **Close it once the pages are saved again, or once you have checked that none changed.**
+Red Hat revises the RHEL package manifest at each minor release, in May and November. docs.redhat.com refuses CI, so the pages the tables are read from are saved by hand, and kept in `origin/` of the raw repository `vuls-data-raw-redhat-package-manifest`, each as saved, at the path of its URL. This issue is filed automatically in June and December. **Close it once the pages are saved again, or once you have checked that none changed.**
 
 ### The pages
 
@@ -9,39 +9,47 @@ Check this list against the documentation first.
 - A new major release adds pages of its own.
 - A release whose manifest moves to other pages leaves its old page to be deleted from `origin/`.
 
-| Release | Page |
-|---|---|
-| RHEL 8 | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html-single/package_manifest/index |
-| RHEL 9 | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/package_manifest/index |
-| RHEL 10 | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-baseos |
-| | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-appstream |
-| | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-crb |
-| | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-supplementary |
-| | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-extensions |
-| | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-high_availability |
+A page goes in `origin/` at the path of its URL after `https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/`, with `.html` added.
+
+| Release | Page | In `origin/` |
+|---|---|---|
+| RHEL 8 | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html-single/package_manifest/index | `8/html-single/package_manifest/index.html` |
+| RHEL 9 | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html-single/package_manifest/index | `9/html-single/package_manifest/index.html` |
+| RHEL 10 | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-baseos | `10/plan-baseos.html` |
+|  | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-appstream | `10/plan-appstream.html` |
+|  | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-crb | `10/plan-crb.html` |
+|  | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-supplementary | `10/plan-supplementary.html` |
+|  | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-extensions | `10/plan-extensions.html` |
+|  | https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/plan-high_availability | `10/plan-high_availability.html` |
 
 ### Checklist
 
 You need `vuls-data-update` from main (`go install github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@main`). You also need a GitHub token that can write the packages of vulsio, in `GITHUB_TOKEN` rather than on the command line. For example, run `gh auth refresh -s write:packages` once, then `export GITHUB_TOKEN="$(gh auth token)"`.
 
-- [ ] Save each page from a browser, with "Save Page As": "Web Page, HTML only" (Firefox) or "Webpage, HTML Only" (Chrome).
+- [ ] Save each page from a browser, in a private window so that nothing of your account is saved with it, with "Save Page As": "Web Page, HTML only" (Firefox) or "Webpage, HTML Only" (Chrome).
 - [ ] Pull the raw repository, with its files on disk:
 
   ```sh
   vuls-data-update dotgit pull --restore --dir . --checkout main ghcr.io/vulsio/vuls-data-db:vuls-data-raw-redhat-package-manifest
   ```
 
-- [ ] Delete from `origin/` any page that the list no longer has, before the next step. A page left behind by a manifest that moved holds the same tables as the new pages, and the next step refuses both.
-- [ ] Store the saved pages, and read the tables again:
+- [ ] Put each saved page in `origin/` of the repository, as saved, at its path in the table, over the page there. For example:
 
   ```sh
-  vuls-data-update fetch redhat-package-manifest --dir ghcr.io/vulsio/vuls-data-db/vuls-data-raw-redhat-package-manifest <saved page>...
+  cp ~/Downloads/<the saved BaseOS page>.html ghcr.io/vulsio/vuls-data-db/vuls-data-raw-redhat-package-manifest/origin/10/plan-baseos.html
   ```
 
-  It stores each page's `<article>` at the path of its URL. Every table is read before anything is written, so a page that is not one of the manifest, or a run that fails for any other reason, leaves the repository as it was.
+  Delete from `origin/` any page that the list no longer has. A page left behind by a manifest that moved holds the same tables as the new pages, and the next step refuses both.
+- [ ] Read the tables again:
+
+  ```sh
+  vuls-data-update fetch redhat-package-manifest --dir ghcr.io/vulsio/vuls-data-db/vuls-data-raw-redhat-package-manifest
+  ```
+
+  It reads every page in `origin/` before writing anything, and never writes `origin/`. It fails on a page put at another path than its URL's, naming the path the page belongs at, and on a page that is not one of the manifest. A run that fails leaves the repository as it was.
 - [ ] See what changed with `git status` and `git diff --stat -- package module` in the repository.
   - The tables are what tell whether the manifest changed.
-  - The pages of RHEL 8 and 9 carry ids that each build of the documentation generates anew, so a rebuilt page differs even where its tables do not.
+  - A page saved again differs even where its tables do not: the site around the document changes with each build, and the pages of RHEL 8 and 9 carry ids that each build generates anew.
 - [ ] Commit, and push the repository to the registry:
 
   ```sh
