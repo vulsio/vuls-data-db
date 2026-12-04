@@ -1,12 +1,11 @@
 name: DB
 
-# Builds the main DB, published as :0 (its schema version) and :latest, from
-# db-0.lock.json in the lock repository (see db-guard.json): every source at
-# the commit its per-source guard approved (guard-extracted.yml, run after
-# each extract) or an operator set (approve.yml). There is no DB-side diff
-# guard: each source was judged on its own before it entered the lock, so a
-# DB built from the lock is published as is. For that to hold, every row has
-# to be pinned to a commit.
+# Builds the main DB (:0, :latest) from db-0.lock.json in the lock repository
+# (see db-guard.json): every source at the commit its per-source guard
+# approved (guard-extracted.yml, run after each extract) or an operator set
+# (approve.yml). There is no DB-side diff guard: each source was judged on
+# its own before it entered the lock, so a DB built from the lock is
+# published as is. For that to hold, every row has to be pinned to a commit.
 
 on:
   schedule:
@@ -16,7 +15,7 @@ on:
 permissions: {}
 
 # A build takes about two hours and also starts from approve.yml; one at a
-# time, so a build of an older lock cannot finish last and move the tags back.
+# time, so a build of an older lock cannot finish last and move the tag back.
 concurrency:
   group: db-0
   cancel-in-progress: false
@@ -96,7 +95,7 @@ jobs:
       - name: Install vuls-data-update
         uses: vulsio/vuls-data-db/.github/actions/go-install@main
         with:
-          package: github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@main
+          package: github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@nightly
 
       - name: Install vuls
         uses: vulsio/vuls-data-db/.github/actions/go-install@main
