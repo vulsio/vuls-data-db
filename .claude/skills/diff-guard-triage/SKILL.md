@@ -1,42 +1,46 @@
 ---
 name: diff-guard-triage
-description: "Triage a failed DB workflow run on vulsio/vuls-data-db where the diff-guard step (vuls diff detection / vuls diff db) failed. Classify the cause as upstream-driven, orchestration-driven, extractor-driven, vuls2-builder-driven, or threshold-only, and cite a smoking-gun raw/extracted diff. Trigger when the user pastes a failed vuls-data-db DB run URL and asks why it failed or to investigate upstream/raw/extracted changes."
+description: "Triage a failed per-source guard on vulsio/vuls-data-db (a `guard <source>@main` or `guard <source>@nightly` job whose diff guard — vuls diff detection / vuls diff db — failed), or a DB workflow run from before the per-source guard whose diff-guard step failed. Classify the cause as upstream-driven, orchestration-driven, extractor-driven, vuls2-builder-driven, or threshold-only, and cite a smoking-gun raw/extracted diff. Trigger when the user pastes a failed vuls-data-db guard job, Extract All run or DB run URL and asks why it failed or to investigate upstream/raw/extracted changes."
 ---
 
 # Diff guard triage
 
 ## 0. Prerequisites
 
-- `vuls` (vuls2), `vuls-data-update`, `gh`, `jq`, and `git` on PATH. Install the first two from the same refs CI uses — `@main` for **DB** (`db-main.yml`), `@nightly` for **DB(Nightly)** (`db-nightly.yml`):
+- `vuls` (vuls2), `vuls-data-update`, `gh`, `jq`, and `git` on PATH. Install them from the refs CI uses. A guard installs `vuls-data-update@nightly` and the vuls2 ref of its DB in `db-guard.json` (`.dbs["0"].vuls2`, `main`, for a `@main` guard; `.dbs.nightly.vuls2`, `nightly`, for a `@nightly` one):
   ```sh
-  go install github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@main  # @nightly when triaging a DB(Nightly) run
-  go install github.com/MaineK00n/vuls2/cmd/vuls@main                         # @nightly when triaging a DB(Nightly) run
+  go install github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@nightly
+  go install github.com/MaineK00n/vuls2/cmd/vuls@main                         # @nightly when triaging a @nightly guard
   ```
 - Local checkouts of vuls2 / vuls-data-update are **optional**. The steps that inspect their commit history rule out via the GitHub API first, and clone on demand only when a deep dive is needed.
 
-## 1. Identify which DB workflow fired
+## 1. Identify what failed
 
-The DB workflow exists in two flavors. The baseline tag differs:
+Each DB is built from a lock in `vulsio/vuls-nightly-db` and has no DB-side diff guard: a source is diffed on its own right after its extract, by a per-source guard (`.github/workflows/guard-extracted.yml`), and the guard moves the source's row in the lock only when the diff passes.
 
-| Workflow file | Baseline tag | Notes |
-| --- | --- | --- |
-| `.github/workflows/db-main.yml` (workflow name: **DB**) | `ghcr.io/vulsio/vuls-nightly-db:<schema_version>` (computed at build time, e.g. `:0`) | Promoted to `:latest` and `:<schema_version>` on pass |
-| `.github/workflows/db-nightly.yml` (workflow name: **DB(Nightly)**) | — | No DB-side diff guard: it builds from `db-nightly.lock.json` in `vulsio/vuls-nightly-db` and always publishes `:nightly`. Nightly diffs run per source after each extract (`.github/workflows/guard-extracted.yml`) and fail as `guard <source>@nightly` jobs in `Extract All` |
+| What failed | Lock | DB | Extracted branch |
+| --- | --- | --- | --- |
+| `guard <source>@main / guard 0` job, in `Extract All` or a hand-dispatched extract | `db-0.lock.json` | `:0` and `:latest`, built by `db-main.yml` (workflow name **DB**) | `main` |
+| `guard <source>@nightly / guard nightly` job | `db-nightly.lock.json` | `:nightly`, built by `db-nightly.yml` (workflow name **DB(Nightly)**) | `nightly` |
 
-Read the failed run's workflow name from `gh run view <run-id> --repo vulsio/vuls-data-db --json workflowName` and pick the right baseline tag. The `schema_version` comes from a `Save vuls.db schema_version` step that runs `vuls db search metadata --dbpath ./vuls.db | jq .schema_version` — re-derive it from the run's logs if you need the exact value at the time.
+A failed **DB** or **DB(Nightly)** run is not a diff-guard failure: it built what its lock says and failed on that (a commit the build cannot add, a commit truncated away). Read its log; this skill does not apply.
 
-Both workflows use the same OCI repository: `ghcr.io/vulsio/vuls-nightly-db`. The "nightly" in the repo name is a historical artifact — `db-main.yml` also publishes to it.
+Both DBs are published to the same OCI repository, `ghcr.io/vulsio/vuls-nightly-db`. The "nightly" in the repo name is a historical artifact.
+
+**Runs from before the per-source guard.** Until the switch to the locks (`db-nightly.yml`: #268, 2026-12-01; `db-main.yml`: later), the DB workflows built from the branch heads and ran the diff guard over the whole DB against the previously published one. For such a run, read the workflow name from `gh run view <run-id> --repo vulsio/vuls-data-db --json workflowName`; the baseline tag is `:<schema_version>` (e.g. `:0`) for **DB** and `:nightly` for **DB(Nightly)**, and the anchors are pinned as described under "DB runs from before the per-source guard" in step 2.
 
 ## 2. Pin both anchors
 
-**Nightly per-source guard** (a failed `guard <source>@nightly` job in an `Extract All` run): nothing is pushed, so the digests below do not exist. The job's `Make mini-locks` step prints the two locks it built from: the baseline (the source at the lock's commit B, with the other members of its group) and the target (the same, with the source at the extracted head H). Copy them from the job log into `base.lock.json` and `target.lock.json`, install the vuls2 ref in `db-guard.json` `.dbs.nightly.vuls2`, and rebuild the pair:
+**Per-source guard** (a failed `guard <source>@<branch>` job): nothing is pushed, so there are no digests. The job's `Make mini-locks` step prints the two locks it built from: the baseline (the source at the lock's commit B, with the other members of its group) and the target (the same, with the source at the extracted head H). Copy them from the job log into `base.lock.json` and `target.lock.json`, install the vuls2 ref of the DB (`.dbs.<db>.vuls2` in `db-guard.json`), and rebuild the pair:
 
 ```sh
 vuls db build base.lock.json   --dbpath ./baseline.db
 vuls db build target.lock.json --dbpath ./target.db
 ```
 
-Then continue from step 3 with these two files; B and H are the extracted anchors of the source for step 4. The rest of this section is for the **DB** (main) workflow.
+Then continue from step 3 with these two files; B and H are the extracted anchors of the source for step 4. The `plan` job of the same guard prints them as `db-<db>.lock.json: <source> <B> -> <H>`.
+
+The rest of this section is for **DB runs from before the per-source guard**.
 
 **Target** (the failed candidate, untagged):
 - Read the run summary's "Pushed candidate image" section, or scrape `digest=` from the `Push vuls.db to GHCR (tagless, digest-only)` step's log. `<digest>` below always means the full `sha256:<64hex>` string exactly as it appears there.
@@ -74,7 +78,7 @@ vuls db search datasources --dbpath ./baseline.db | jq '.[] | select(.id=="<sour
 vuls db search datasources --dbpath ./target.db   | jq '.[] | select(.id=="<source>")'
 ```
 
-The `<source>` is the datasource id of a source in `db-main.mk` — e.g. `ubuntu-cve-tracker`, `redhat-vex`, `debian-security-tracker-salsa`.
+The `<source>` is the datasource id of a source in the lock (`db-0.lock.json` / `db-nightly.lock.json` in `vulsio/vuls-nightly-db`) — e.g. `ubuntu-cve-tracker`, `redhat-vex`, `debian-security-tracker-salsa`. The id can differ from the name in the lock (`redhat-vex-v1-rhel` adds the `redhat-vex` id).
 
 For ubuntu specifically, only one source is enabled (`ubuntu-cve-tracker`). For other OS families, multiple sources may need to be checked.
 
@@ -122,7 +126,7 @@ git -C "$EX" log --format='%h %ci' <baseline_ext>..<target_ext>
 git -C "$EX" diff --shortstat <baseline_ext>..<target_ext>
 ```
 
-`--checkout` must match the triaged workflow's branch — `main` for **DB**, `nightly` for a nightly per-source guard (each source of the nightly lock names its branch in `dotgit.branch`; the guard runs for sources on `nightly`). The default is `main`, and the anchor commits from step 3 may only exist on the matching branch. The same applies to the raw dotgit pull below.
+`--checkout` must match the branch of the triaged guard — `main` for a `@main` guard, `nightly` for a `@nightly` one (each source of a lock names its branch in `dotgit.branch`, and the guard of that branch's extract judges it). For a DB run from before the per-source guard, `main` for **DB**, `nightly` for **DB(Nightly)**. The default is `main`, and the anchor commits from step 3 may only exist on the matching branch. The same applies to the raw dotgit pull below.
 
 The range may span multiple commits. If it does, examine **each step**, not just the cumulative diff — different commits often represent different upstream activities (schema expansion vs. bulk triage, etc.).
 
@@ -139,28 +143,31 @@ If raw is unchanged but extracted moved → extractor is the source. If raw also
 
 ### e. vuls-data-db fetch orchestration
 
-Raw movement is only "upstream" if nobody changed what we fetch — and fetch scope lives in vuls-data-db itself: seed lists (`.github/workflows/*-targets.json`, e.g. `msuc-targets.json`), inline seed derivation in fetch workflow shell steps (e.g. the RSS pipeline and exclusion regex in `fetch-fortinet-cvrf.yml`), fetch schedules, and source enablement in the root `db-*.mk` files. List **all** merged commits in the **raw** anchor window — no path filter; the repo's merge volume is low enough that this is one API call and a handful of rows:
+Raw movement is only "upstream" if nobody changed what we fetch — and fetch scope lives in vuls-data-db itself: seed lists (`.github/workflows/*-targets.json`, e.g. `msuc-targets.json`), inline seed derivation in fetch workflow shell steps (e.g. the RSS pipeline and exclusion regex in `fetch-fortinet-cvrf.yml`), fetch schedules, and source enablement in the locks (`vulsio/vuls-nightly-db`; before the switch, the root `db-*.mk` files). List **all** merged commits in the **raw** anchor window — no path filter; the repo's merge volume is low enough that this is one API call and a handful of rows:
 
 ```sh
 gh api --paginate "repos/vulsio/vuls-data-db/commits?per_page=100&since=<baseline_raw_date>&until=<target_raw_date>" \
   --jq '.[] | .sha[0:7] + " " + .commit.committer.date + " " + (.commit.message | split("\n")[0])'
 ```
 
-`<baseline_raw_date>` / `<target_raw_date>` are the raw anchor commits' timestamps — already shown in the step 3 datasource records, or recoverable with `git -C "$RAW" show -s --format=%cI <baseline_raw|target_raw>`. The query reads vuls-data-db's default branch (`main`), which is correct for both workflows — the `main|nightly` split applies to the dotgit repos and builder refs, not to this repo; both DB and DB(Nightly) run from `main`.
+`<baseline_raw_date>` / `<target_raw_date>` are the raw anchor commits' timestamps — already shown in the step 3 datasource records, or recoverable with `git -C "$RAW" show -s --format=%cI <baseline_raw|target_raw>`. The query reads vuls-data-db's default branch (`main`), which is correct for both branches — the `main|nightly` split applies to the dotgit repos and builder refs, not to this repo; every extract, guard and DB workflow runs from `main`.
 
-Drill into hits in priority order: seed/target `.json` → `fetch-*.yml` → `*.mk`; anything touching the failed source's fetch path is a candidate. Verify by intersecting the seed IDs a PR added (from `gh pr diff <n>`) with the basenames — path and extension stripped — of files added in the extracted diff (`git -C "$EX" diff --diff-filter=A --name-only <baseline_ext>..<target_ext>`): `comm -12` on the two sorted lists. A high overlap is the verdict.
+Drill into hits in priority order: seed/target `.json` → `fetch-*.yml` → anything else; anything touching the failed source's fetch path is a candidate. Verify by intersecting the seed IDs a PR added (from `gh pr diff <n>`) with the basenames — path and extension stripped — of files added in the extracted diff (`git -C "$EX" diff --diff-filter=A --name-only <baseline_ext>..<target_ext>`): `comm -12` on the two sorted lists. A high overlap is the verdict.
 
 ## 5. Classify and cite
 
+A guard that failed on a change judged correct is let through with `approve.yml`, from B to H, for that source and DB only; the failed job's summary prints the command under "Approve by hand". An override is for churn that recurs; a one-off change is approved.
+
 Output the verdict as one of:
 
-- **upstream-driven** — raw moved, no vuls-data-update extractor/fetch code changes in the window (step 4b), no fetch-orchestration changes in vuls-data-db (step 4e), builder unchanged. Show the smoking-gun raw status flip (e.g., `needs-triage → needed`) on a representative file. Usually legitimate; consider per-target threshold override (see below).
-- **orchestration-driven** — raw moved because vuls-data-db changed what gets fetched (step 4e: seed/target registration, fetch workflow scope). Cite the vuls-data-db PR(s) and the seed↔added-ID overlap count. Usually an intentional one-time expansion: promote after inspection rather than adjusting thresholds.
+- **upstream-driven** — raw moved, no vuls-data-update extractor/fetch code changes in the window (step 4b), no fetch-orchestration changes in vuls-data-db (step 4e), builder unchanged. Show the smoking-gun raw status flip (e.g., `needs-triage → needed`) on a representative file. Usually legitimate: approve the change, and consider a per-target threshold override (see below) only if it recurs.
+- **orchestration-driven** — raw moved because vuls-data-db changed what gets fetched (step 4e: seed/target registration, fetch workflow scope). Cite the vuls-data-db PR(s) and the seed↔added-ID overlap count. Usually an intentional one-time expansion: approve after inspection rather than adjusting thresholds.
 - **extractor-driven** — raw unchanged but extracted moved. Show a same-file diff between `<baseline_ext>` and `<target_ext>` and link to the offending commit in `pkg/extract/<source>/`.
 - **vuls2-builder-driven** — anchors unchanged but `created_by` differs. Link to the vuls2 commit in the date range.
 - **threshold-only** — small baseline (e.g. `ubuntu_2604` with baseline ~200 detections) tripping the global threshold on routine noise. Recommend a per-file or per-ecosystem override on the axis that tripped:
-  - Detection: `DETECTION_RATE_THRESHOLD_OVERRIDES` in the workflow's `env:` block (entries like `ubuntu_2604=added:50`).
-  - DB: `DB_RATE_THRESHOLD_OVERRIDES` (entries like `ubuntu:26.04=added:80`).
+  - Detection: `.thresholds.detection.overrides` in `db-guard.json` (entries like `ubuntu_2604=added:50`).
+  - DB: `.thresholds.db.overrides` (entries like `ubuntu:26.04=added:80`).
+  The list is read by the guards of every DB. For a run from before the per-source guard, the lists were the `env:` blocks of `db-main.yml` / `db-nightly.yml`.
 
 The guard judges each target on separate axes — `added`, `changed` (db only) and `removed` — and the report's Summary row bolds the cell that tripped while the `## Details` headline names it: a db row reads `cpe / cisco-json (detection removed 12.3% > 10.0%)`, where `detection` / `kb` is the db sub-bucket that tripped and 10% is the db removed default; a detection row reads `ubuntu_2204 / ubuntu-oval (removed 12.3% > 5.0%)` against the detection removed default of 5%. Read the axis before classifying: an `added` trip is usually backfill and a candidate for an override; a `removed` or `changed` trip means detections disappeared or moved, so even an upstream-driven verdict should say *why* the loss is legitimate (upstream withdrawal, supersedence cycle, re-shard) before recommending an override on that axis.
 
@@ -170,8 +177,8 @@ Always cite at least one concrete CVE file diff (raw or extracted) as evidence �
 
 ## 6. Don't do this
 
-- **NEVER run `gh workflow run` against this repo (vulsio/vuls-data-db) — under any circumstances.** This includes `promote-digest.yml`. `workflow_dispatch` here moves production tags (`:0` / `:latest` / `:nightly`) and cannot be undone. If triage concludes a candidate should be promoted, **present the exact command and stop** — a human runs it. This holds even if the user says "go ahead": your role ends at showing the command. Read-only `gh` (`gh run view` / `gh run list` / `gh api ...`) is fine.
+- **NEVER run `gh workflow run` against this repo (vulsio/vuls-data-db) — under any circumstances.** This includes `approve.yml` and `promote-digest.yml`. `workflow_dispatch` here moves lock rows and production tags (`:0` / `:latest` / `:nightly`) and cannot be undone. If triage concludes a change should be approved (or, for a run from before the per-source guard, a candidate promoted), **present the exact command and stop** — a human runs it. This holds even if the user says "go ahead": your role ends at showing the command. Read-only `gh` (`gh run view` / `gh run list` / `gh api ...`) is fine.
 - **Don't** diff `HEAD vs HEAD~1` of the dotgit and call it the answer. The two anchors may span multiple commits, and you'll miss the earlier ones.
-- **Don't** treat `:0` / `:latest` / `:nightly` at *now* as the baseline. The baseline is what those tags pointed to **when the failed run executed**. Use the promote-digest history.
+- **Don't** treat the lock's row *now* as the baseline of a failed guard: a later guard or `approve.yml` may have moved it. The baseline is the B the failed job printed. (For a DB run from before the per-source guard, likewise, the baseline is what `:0` / `:latest` / `:nightly` pointed to **when the failed run executed**; use the promote-digest history.)
 - **Don't** assume all-zero KB rates (`0.0% / 0.0% / 0.0%`) mean "nothing changed". The metric measures one specific aspect of the bolt buckets and can show 0% even when many CVE entries had their `Vulnerable` flag flipped. Cross-check with raw status histograms (`grep -E '"status":' | sort | uniq -c`).
 - **Don't** auto-commit conclusions to memory. Each diff-guard failure has its own root cause; the procedure here is what should be remembered, not the verdict.
