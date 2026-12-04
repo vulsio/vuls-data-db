@@ -31,9 +31,10 @@ Both DBs are published to the same OCI repository, `ghcr.io/vulsio/vuls-nightly-
 
 ## 2. Pin both anchors
 
-**Per-source guard** (a failed `guard <source>@<branch>` job): nothing is pushed, so there are no digests. The job's `Make mini-locks` step prints the two locks it built from: the baseline (the source at the lock's commit B, with the other members of its group) and the target (the same, with the source at the extracted head H). Copy them from the job log into `base.lock.json` and `target.lock.json`, install the vuls2 ref of the DB (`.dbs.<db>.vuls2` in `db-guard.json`), and rebuild the pair:
+**Per-source guard** (a failed `guard <source>@<branch>` job): nothing is pushed, so there are no digests. The job's `Make mini-locks` step prints the two locks it built from: the baseline (the source at the lock's commit B, with the other members of its group) and the target (the same, with the source at the extracted head H). Copy them from the job log into `base.lock.json` and `target.lock.json`, install the vuls2 the job used, and rebuild the pair. The job's summary records that vuls2 under "vuls (vuls2) driving diff checks" (`mod github.com/MaineK00n/vuls2 <version> <sum>`); install that `<version>` rather than the DB's ref (`.dbs.<db>.vuls2` in `db-guard.json`), which may have moved since the job ran:
 
 ```sh
+go install github.com/MaineK00n/vuls2/cmd/vuls@<version>
 vuls db build base.lock.json   --dbpath ./baseline.db
 vuls db build target.lock.json --dbpath ./target.db
 ```
@@ -129,14 +130,14 @@ git -C "$EX" log --format='%h %ci' <baseline_ext>..<target_ext>
 git -C "$EX" diff --shortstat <baseline_ext>..<target_ext>
 ```
 
-`--checkout` must match the branch of the triaged guard — `main` for a `@main` guard, `nightly` for a `@nightly` one (each source of a lock names its branch in `dotgit.branch`, and the guard of that branch's extract judges it). For a DB run from before the per-source guard, `main` for **DB**, `nightly` for **DB(Nightly)**. The default is `main`, and the anchor commits from step 3 may only exist on the matching branch. The same applies to the raw dotgit pull below.
+`--checkout` must match the branch of the triaged guard — `main` for a `@main` guard, `nightly` for a `@nightly` one (each source of a lock names its branch in `dotgit.branch`, and the guard of that branch's extract judges it). For a DB run from before the per-source guard, `main` for **DB**, `nightly` for **DB(Nightly)**. The default is `main`, and the anchor commits from step 3 may only exist on the matching branch. This is for the extracted dotgit only: the raw dotgit pull below stays at `--checkout main` for either branch, since the extract workflows read raw from `main` for `nightly` extracts too.
 
 The range may span multiple commits. If it does, examine **each step**, not just the cumulative diff — different commits often represent different upstream activities (schema expansion vs. bulk triage, etc.).
 
 ### d. raw dotgit
 
 ```sh
-vuls-data-update dotgit pull --dir /tmp/raw --checkout <main|nightly> --restore ghcr.io/vulsio/vuls-data-db:vuls-data-raw-<source>
+vuls-data-update dotgit pull --dir /tmp/raw --checkout main --restore ghcr.io/vulsio/vuls-data-db:vuls-data-raw-<source>
 RAW=/tmp/raw/ghcr.io/vulsio/vuls-data-db/vuls-data-raw-<source>
 git -C "$RAW" log --format='%h %ci' <baseline_raw>..<target_raw>
 git -C "$RAW" diff --shortstat <baseline_raw>..<target_raw>
