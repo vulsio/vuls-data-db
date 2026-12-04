@@ -41,6 +41,14 @@ jobs:
       contents: read
       packages: write
 
+  fetch-anolis-oval:
+    name: Fetch
+    if: ${{ fromJSON(inputs.source).fetch == 'anolis-oval' }}
+    uses: ./.github/workflows/fetch-anolis-oval.yml
+    permissions:
+      contents: read
+      packages: write
+
   fetch-cisco-cvrf-or-csaf:
     name: Fetch
     if: ${{ fromJSON(inputs.source).fetch == 'cisco-cvrf-or-csaf' }}
@@ -186,7 +194,7 @@ jobs:
   # extracting: an extractor fix should not wait for upstream to recover.
   extract:
     name: Extract@main
-    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck]
+    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-anolis-oval, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck]
     if: ${{ !cancelled() && fromJSON(inputs.source).main && !fromJSON(inputs.source).rhel }}
     uses: ./.github/workflows/extract-main.yml
     permissions:
@@ -200,7 +208,7 @@ jobs:
 
   extract-redhat:
     name: Extract@main
-    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck]
+    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-anolis-oval, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck]
     if: ${{ !cancelled() && fromJSON(inputs.source).main && fromJSON(inputs.source).rhel }}
     uses: ./.github/workflows/extract-redhat.yml
     permissions:
@@ -299,7 +307,7 @@ jobs:
   # need not wait for them.
   archive:
     name: Archive
-    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck]
+    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-anolis-oval, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck]
     if: ${{ !cancelled() && fromJSON(inputs.source).archive }}
     uses: ./.github/workflows/archive.yml
     permissions:

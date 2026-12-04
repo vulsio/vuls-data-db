@@ -8,7 +8,7 @@
   {"name": "alt-oval", "every": "12h"},
   {"name": "amazon", "every": "6h", "fetch": "amazon", "extract": ["main", "nightly"]},
   {"name": "android-osv", "every": "12h"},
-  {"name": "anolis-oval", "every": "12h"},
+  {"name": "anolis-oval", "every": "12h", "fetch": "anolis-oval"},
   {"name": "apple-security-releases", "every": "6h", "extract": ["nightly"]},
   {"name": "arch", "every": "12h", "extract": ["main", "nightly"]},
   {"name": "bitnami-osv", "every": "12h"},

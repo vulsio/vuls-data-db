@@ -89,12 +89,12 @@ jobs:
       #
       # This is a stopgap, as the fetcher's is: once upstream serves the file
       # with content again, the fetch fails with "remove it from emptyFiles",
-      # and this workflow goes with that entry, anolis-oval returning to the
-      # fetch-main matrix. Take both out in the same round, the fetcher's entry
-      # first: back in the matrix while the entry is on main and the file still
-      # empty, a run commits the deletion of 8/; left here after the entry is
-      # gone, this step would bring back the 2026-11-26 tree if upstream ever
-      # dropped version 8 for good.
+      # and this workflow goes with that entry, anolis-oval returning to
+      # fetch-main.yml (drop its "fetch" in sources.json). Take both out in the
+      # same round, the fetcher's entry first: back on fetch-main.yml while the
+      # entry is on main and the file still empty, a run commits the deletion
+      # of 8/; left here after the entry is gone, this step would bring back
+      # the 2026-11-26 tree if upstream ever dropped version 8 for good.
       #
       # Restore 8/ from a pinned commit rather than from the index, as
       # fetch-amazon.yml does for 2022/: the index only carries the tree until
@@ -141,6 +141,12 @@ jobs:
         with:
           dir: ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval
           check-run-id: ${{ job.check_run_id }}
+
+      # Loose objects are pushed as whole copies, and nothing else packs them
+      # until the tag crosses the archive or truncate threshold. Without -f
+      # this keeps the deltas already in the pack, so it takes minutes at most.
+      - name: Repack
+        run: git -C ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval repack -a -d
 
       - name: Create dotgit tarball
         run: vuls-data-update dotgit compress ghcr.io/${{ github.repository }}/vuls-data-raw-anolis-oval
