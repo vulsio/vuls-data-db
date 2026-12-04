@@ -43,6 +43,7 @@ on:
         type: choice
         options:
           - nightly
+          - "0"
       target:
         description: Source name as in the lock (e.g. alma-errata)
         required: true

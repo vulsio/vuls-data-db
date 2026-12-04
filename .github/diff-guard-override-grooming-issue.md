@@ -1,6 +1,6 @@
 ## diff-guard override re-triage
 
-It is time for the periodic re-triage of the per-target diff-guard threshold overrides — the `DB_RATE_THRESHOLD_OVERRIDES` / `DETECTION_RATE_THRESHOLD_OVERRIDES` env lists in `db-main.yml` and `db-nightly.yml`. This issue is filed automatically on a ~2-month cadence; **close it once the re-triage is done.**
+It is time for the periodic re-triage of the per-target diff-guard threshold overrides — `.thresholds.db.overrides` / `.thresholds.detection.overrides` in `db-guard.json`, read by the per-source guard that runs after every extract (`guard-extracted.yml`) for both DBs. This issue is filed automatically on a ~2-month cadence; **close it once the re-triage is done.**
 
 > **How to process this issue:** follow the runbook at [`.github/diff-guard-override-grooming-runbook.md`](https://github.com/vulsio/vuls-data-db/blob/main/.github/diff-guard-override-grooming-runbook.md) — it has the exact commands, the log-parsing recipe, the decision rules, and the output conventions. The policy below is the summary.
 
@@ -10,7 +10,7 @@ The override lists were seeded (#152, #153) from a **failure-only** triage, whic
 
 ### Policy
 
-**Input** — all `db-main` + `db-nightly` builds over the trailing ~2 months, **pass and fail alike**. PASS builds are the essential part: they are what reveal an override is no longer needed. The diff report prints a change-rate row for every target on every run, so each overridden target's full distribution over the window is directly observable.
+**Input** — all per-source guard jobs (`guard <source>@main` / `guard <source>@nightly`) over the trailing ~2 months, **pass and fail alike**. PASS jobs are the essential part: they are what reveal an override is no longer needed. The diff report prints a change-rate row for every target the guarded source feeds, so each overridden target's full distribution over the window is directly observable.
 
 **Scope** — the whole override list is re-derived, not just appended to. The guard judges per (ecosystem, data source) for `diff db` and per (scan-result file, data source) for `diff detection`, on separate change axes — `added`, `changed` (db only) and `removed` — each with its own default (added 30% / db changed 10% / db removed 10% / detection removed 5%). An override entry is `<key>=<axis>:<rate>` and relaxes only the axis it names; keys may be ecosystem-/file-wide (`ubuntu:26.04=added:80`, `debian_13=added:50`) or slash-qualified to a single source (`cpe/cisco-json=removed:25`, `cpe_jvn/jvn-feed-rss=added:50` — the narrower key wins). Prefer the narrowest key and axis that cover the churn. For each existing entry, against that axis' observed distribution for the target over the window:
 
@@ -22,8 +22,8 @@ Then an additive pass for newly-recurring FAIL (target, axis) pairs, using the s
 
 ### Checklist
 
-- [ ] Pull the trailing ~2 months of `db-main` + `db-nightly` runs (pass and fail).
+- [ ] Pull the trailing ~2 months of per-source guard jobs, `@main` and `@nightly` (pass and fail).
 - [ ] For each current override entry, tabulate the target's change-rate distribution → drop / narrow / keep.
 - [ ] Additive pass over newly-recurring FAIL targets.
-- [ ] Open a PR updating the override env lists in both workflows; link it here.
+- [ ] Open a PR updating `.thresholds` in `db-guard.json`; link it here.
 - [ ] Close this issue.

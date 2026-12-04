@@ -1,6 +1,11 @@
 {
   "lock_repository": "vulsio/vuls-nightly-db",
   "dbs": {
+    "0": {
+      "workflow": "db-main.yml",
+      "tags": ["0", "latest"],
+      "vuls2": "main"
+    },
     "nightly": {
       "workflow": "db-nightly.yml",
       "tags": ["nightly"],
