@@ -209,13 +209,8 @@ jobs:
         with:
           package: ./cmd/vuls-data-update
 
-      # linux-kbuild fetches the tarballs of the branches with a new release
-      # only and keeps the others as they are on disk, so it needs the worktree
-      # the pull otherwise leaves empty. The fetch itself requires every branch
-      # to be there afterwards, so the guard below, which the restored files
-      # satisfy, is not what catches a fetch that wrote nothing for it.
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-raw-${{ inputs.target }}
-        run: vuls-data-update dotgit pull --dir . --checkout main ${{ inputs.target == 'linux-kbuild' && '--restore' || '' }} ghcr.io/${{ github.repository }}:vuls-data-raw-${{ inputs.target }}
+        run: vuls-data-update dotgit pull --dir . --checkout main ghcr.io/${{ github.repository }}:vuls-data-raw-${{ inputs.target }}
 
       - name: install cabextract for microsoft-wsusscn2
         if: ${{ inputs.target == 'microsoft-wsusscn2' }}
