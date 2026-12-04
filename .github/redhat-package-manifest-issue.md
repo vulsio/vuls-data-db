@@ -50,11 +50,14 @@ You need `vuls-data-update` from main (`go install github.com/MaineK00n/vuls-dat
 - [ ] See what changed with `git status` and `git diff --stat -- package module` in the repository.
   - The tables are what tell whether the manifest changed.
   - A page saved again differs even where its tables do not: the site around the document changes with each build, and the pages of RHEL 8 and 9 carry ids that each build generates anew.
-- [ ] Commit, and push the repository to the registry:
+- [ ] Commit, and push the repository to the registry. The commit names the build that rebuilt the tables in the trailers `.github/actions/commit` writes for a job, which vuls-data-update's extract reads, so it is made from the `vuls-data-update` that ran the fetch:
 
   ```sh
+  b="$(command -v vuls-data-update)"
+  v="$(go version -m "${b}" | awk -F '\t' '$2 == "mod" { print $4; exit }')"
+  g="$(go version -m "${b}" | head -n 1)"; g="${g#"${b}: "}"
   git -C ghcr.io/vulsio/vuls-data-db/vuls-data-raw-redhat-package-manifest add -A
-  git -C ghcr.io/vulsio/vuls-data-db/vuls-data-raw-redhat-package-manifest commit -m "save the RHEL package manifest pages"
+  git -C ghcr.io/vulsio/vuls-data-db/vuls-data-raw-redhat-package-manifest commit -m "save the RHEL package manifest pages" --trailer "Vuls-Data-Update: ${v}" --trailer "Go-Version: ${g}"
   vuls-data-update dotgit compress ghcr.io/vulsio/vuls-data-db/vuls-data-raw-redhat-package-manifest
   vuls-data-update dotgit registry push --force ghcr.io/vulsio/vuls-data-db:vuls-data-raw-redhat-package-manifest vuls-data-raw-redhat-package-manifest.tar.zst
   ```
