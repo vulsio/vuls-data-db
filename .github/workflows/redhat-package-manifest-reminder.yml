@@ -79,6 +79,6 @@ jobs:
 
           gh issue create --repo "$REPO" \
             --label redhat-package-manifest \
-            --assignee MaineK00n \
+            --assignee MaineK00n --assignee shino \
             --title "Save the RHEL package manifest pages ($(date -u +%Y-%m))" \
             --body-file .github/redhat-package-manifest-issue.md
