@@ -150,7 +150,9 @@ jobs:
           - vuls-data-raw-jvn-feed-rss
           - vuls-data-raw-k8s-json
           - vuls-data-raw-k8s-osv
+          - vuls-data-raw-linux-kbuild
           - vuls-data-raw-linux-osv
+          - vuls-data-raw-linux-vulns
           - vuls-data-raw-mageia-osv
           - vuls-data-raw-maven-ghsa
           - vuls-data-raw-maven-glsa
