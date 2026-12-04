@@ -17,10 +17,12 @@ name: Guard Extracted
 # a row without one, which `vuls db build` would build at the head of its
 # branch, is an error here and in the DB build.
 #
-# The extract workflows call this for the nightly branch only, for now. A
-# row that names another branch (say, a source the nightly DB takes from
-# main for a while) is therefore not judged by any guard and moves only by
-# approve.yml.
+# The extract workflows call this after every extract, of either branch. A
+# row is judged by the extract of the branch it names: db-0.lock.json (the
+# DB published as :0 and :latest) reads `main`, db-nightly.lock.json reads
+# `nightly`, and a row of one lock that names the other branch (say, a
+# source the nightly DB takes from main for a while) moves with that
+# branch's extract.
 #
 # Configuration (lock repository, vuls2 ref per DB, thresholds, fixtures,
 # groups, sources without detection data) is in db-guard.json at the root of
@@ -365,8 +367,8 @@ jobs:
           target_db: ./vuls.db
           baseline_db: ./baseline.db
           fixtures: ${{ steps.config.outputs.fixtures }}
-          # `vuls0_old_ref` is not passed: the action's default applies, as
-          # for db-main.yml, so one bump there reaches both.
+          # `vuls0_old_ref` is not passed: the action's default applies, so
+          # one bump there reaches the guards of every DB.
           db_rate_thresholds: ${{ steps.config.outputs.db_defaults }}
           db_rate_threshold_overrides: ${{ steps.config.outputs.db_overrides }}
           detection_rate_thresholds: ${{ steps.config.outputs.detection_defaults }}
