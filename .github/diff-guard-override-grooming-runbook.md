@@ -131,7 +131,10 @@ gh run view --job <job-id> --log
 
 (While the run is still in progress, or when `gh` refuses a run with too many
 jobs, fetch the job's log from the API instead:
-`gh api repos/vulsio/vuls-data-db/actions/jobs/<job-id>/logs`.)
+`gh api --allow-escape-sequences repos/vulsio/vuls-data-db/actions/jobs/<job-id>/logs > job.log`.
+Since gh 2.97.0, `gh api` refuses a response with terminal escape sequences
+unless given `--allow-escape-sequences`, and job logs can carry ANSI colour
+codes; strip them before reading, e.g. `sed 's/\x1b\[[0-9;]*[A-Za-z]//g' job.log`.)
 
 The diff guard is a composite action; in these workflows its sub-steps may
 appear as `UNKNOWN STEP` in the log — **do not grep on the step name.** Grep on

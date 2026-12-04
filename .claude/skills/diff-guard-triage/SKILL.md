@@ -64,7 +64,10 @@ The rest of this section is for **DB runs from before the per-source guard**.
 
 ## 3. Extract anchors from each DB
 
+For a per-source guard, skip the `mkdir` and the two `vuls db fetch` lines: `baseline.db` and `target.db` are the files rebuilt in step 2, so run the searches in the directory that holds them. The fetches are for DB runs from before the per-source guard, whose two DBs are on GHCR.
+
 ```sh
+# DB runs from before the per-source guard only:
 mkdir -p /tmp/db-investigation && cd /tmp/db-investigation
 vuls db fetch --dbpath ./baseline.db --repository <baseline ref> --no-progress
 vuls db fetch --dbpath ./target.db   --repository <target   ref> --no-progress
