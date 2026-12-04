@@ -79,8 +79,12 @@ gh api --paginate "repos/vulsio/vuls-data-db/actions/runs/<run-id>/jobs?per_page
 
 (`gh run view <run-id> --json jobs` works for a small run; an `Extract All`
 run has a few hundred jobs and needs the paginated API.) A source whose
-extract made no commit, a held row, and a source that is in no lock get a
-`plan` job only: their `guard` job is skipped and there is nothing to read.
+extracted head is already the lock's commit ("already at" in `plan`), a held
+row, and a source that is in no lock get a `plan` job only: their `guard` job
+is skipped and there is nothing to read. An extract that made no commit
+still runs the guard when the lock is behind its head, e.g. after a failed
+guard left the row at B; such a job judges the same B..H again and belongs
+in the window like any other.
 
 ## Step 2 — Decide which job logs to read
 
