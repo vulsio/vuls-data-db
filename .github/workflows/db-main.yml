@@ -68,21 +68,6 @@ jobs:
           repository: ${{ steps.config.outputs.lock_repository }}
           path: lock
 
-      # `vuls db build` may take a row without a commit and build the head
-      # of its branch. That head was judged by no guard, and one that cannot
-      # be built would fail the build for every source, so this lock has no
-      # such row. A source of a type other than dotgit is refused as well: no
-      # guard judges one. With every source pinned, the lock commit in the
-      # summary is also all it takes to build the same DB again.
-      - name: Check that every source is pinned
-        run: |
-          set -euo pipefail
-          unpinned=$(jq -r '[.sources[] | select(.type != "dotgit" or (.dotgit.commit | type) != "string" or (.dotgit.commit | test("^[0-9a-f]{40}$") | not)) | .name] | join(" ")' "lock/db-${DB}.lock.json")
-          if [ -n "${unpinned}" ]; then
-            echo "::error::db-${DB}.lock.json: not a dotgit with a 40-hex commit: ${unpinned}; every source of this lock has to be one (a pull request to the lock repository sets it)"
-            exit 1
-          fi
-
       - name: Set up Go 1.x
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v6
         with:
@@ -101,6 +86,20 @@ jobs:
         uses: vulsio/vuls-data-db/.github/actions/go-install@main
         with:
           package: "github.com/MaineK00n/vuls2/cmd/vuls@${{ steps.config.outputs.vuls2 }}"
+
+      # `vuls db build` may take a row without a commit and build the head
+      # of its branch. That head was judged by no guard, and one that cannot
+      # be built would fail the build for every source, so this lock has no
+      # such row. A source of a type other than dotgit is refused as well: no
+      # guard judges one. With every source pinned, the lock commit in the
+      # summary is also all it takes to build the same DB again.
+      - name: Check that every source is pinned
+        run: |
+          set -euo pipefail
+          if ! vuls db lock verify --pinned "lock/db-${DB}.lock.json"; then
+            echo "::error::db-${DB}.lock.json: every source of this lock has to be a dotgit with a commit (a pull request to the lock repository sets it)"
+            exit 1
+          fi
 
       - name: Build DB
         run: vuls db build "lock/db-${DB}.lock.json" --dbpath ./vuls.db --dir ./work
@@ -149,7 +148,9 @@ jobs:
         run: |
           set -euo pipefail
           lock_commit=$(git -C lock rev-parse HEAD 2>/dev/null || echo unknown)
-          held=$(jq -r '[.sources[] | select(.dotgit.hold == true) | .name] | join(" ")' "lock/db-${DB}.lock.json" 2>/dev/null || true)
+          if ! held=$(vuls db lock show "lock/db-${DB}.lock.json" 2> /dev/null | jq -r '[.sources[] | select(.dotgit.hold == true) | .name] | join(" ")'); then
+            held="unknown (vuls db lock show failed)"
+          fi
           {
             echo "## DB(${DB})"
             echo '```text'
