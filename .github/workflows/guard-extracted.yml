@@ -61,7 +61,9 @@ jobs:
       - name: Check out db-guard.json
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          sparse-checkout: db-guard.json
+          sparse-checkout: |
+            db-guard.json
+            .github/actions/install-lock-vuls/
           sparse-checkout-cone-mode: false
 
       - name: Read lock repository
@@ -74,12 +76,17 @@ jobs:
           repository: ${{ steps.config.outputs.lock_repository }}
           path: lock
 
+      # The lock job writes what this job plans, so the two read the lock
+      # with one vuls: the one db-guard.json pins, installed by its hash.
+      - name: Install vuls for the lock
+        uses: ./.github/actions/install-lock-vuls
+
       # Every lock with a row for this source on this branch is a DB that
       # takes the source from this extract. A row on another branch is fed
       # by that branch's extract and is not this run's to judge. A lock
       # already at H needs nothing (the extract made no commit, or the
-      # previous guard passed); this is most runs, and it ends here before
-      # any heavy setup.
+      # previous guard passed); this is most runs, and they end here, before
+      # the guard job.
       - name: Plan
         id: plan
         env:
@@ -100,45 +107,35 @@ jobs:
             file=$(basename "${lock}")
             db=${file#db-}
             db=${db%.lock.json}
-            # set -e does not reach a jq inside [ ], so a broken lock would
-            # otherwise be skipped here as a lock without this source.
-            if ! jq -e '.sources | type == "array"' "${lock}" > /dev/null; then
+            # vuls reads the lock as `vuls db build` does: a lock it cannot
+            # read stops here, rather than reading as a lock without this
+            # source. jq only reads what vuls printed, a lock in which every
+            # source has a known type and the object it names, and every
+            # dotgit a repository, a branch and a full commit if any.
+            if ! sources=$(vuls db lock show "${lock}"); then
               echo "::error::${file} is not a valid lock"
               exit 1
             fi
-            source=$(jq -c --arg n "${NAME}" '.sources[] | select(.name == $n)' "${lock}")
+            source=$(jq -c --arg n "${NAME}" '.sources[] | select(.name == $n)' <<< "${sources}")
             [ -n "${source}" ] || continue
-            # A source is read the way `vuls db build` reads it: its type
-            # names the object that holds its data. Only a dotgit comes from
-            # an extract, so a source of another type is not this run's. A
-            # source without a type (a lock in an older shape) is an error,
-            # not a source of another type.
-            type=$(jq -r '.type // ""' <<< "${source}")
-            if [ -z "${type}" ]; then
-              echo "::error::${file}: ${NAME} has no type"
-              exit 1
-            fi
+            # A source's type names the object that holds its data. Only a
+            # dotgit comes from an extract, so a source of another type is
+            # not this run's.
+            type=$(jq -r '.type' <<< "${source}")
             if [ "${type}" != "dotgit" ]; then
               echo "${file}: ${NAME} is of type ${type}, not a dotgit; not judged" | tee -a "$GITHUB_STEP_SUMMARY"
               continue
             fi
-            row=$(jq -c '.dotgit // {}' <<< "${source}")
-            # Every row names its branch. A row without one is an error, not
-            # a row of another branch.
-            branch=$(jq -r '.branch // ""' <<< "${row}")
-            if [ -z "${branch}" ]; then
-              echo "::error::${file}: ${NAME} has no branch"
-              exit 1
-            fi
+            row=$(jq -c '.dotgit' <<< "${source}")
+            branch=$(jq -r '.branch' <<< "${row}")
             [ "${branch}" = "${BRANCH}" ] || continue
             # Every row is pinned. `vuls db build` may take a row without a
             # commit and build the head of its branch, but a lock the guard
             # maintains has none: such a row would go into the DB unjudged,
-            # and there is no B to judge from. (A missing commit would also
-            # read as "null" in the lock job's compare-and-swap.)
+            # and there is no B to judge from.
             base=$(jq -r '.commit // ""' <<< "${row}")
-            if ! [[ "${base}" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::${file}: ${NAME} has commit '${base}', not a 40-hex commit; every row of this lock needs one (a pull request to the lock repository sets it)"
+            if [ -z "${base}" ]; then
+              echo "::error::${file}: ${NAME} has no commit and follows its branch; every row of this lock needs one (a pull request to the lock repository sets it)"
               exit 1
             fi
 
@@ -177,7 +174,7 @@ jobs:
             # The repository goes with the plan (the branch is this run's):
             # the guard and the lock job stop if the row names another by
             # then.
-            repository=$(jq -r '.repository // ""' <<< "${row}")
+            repository=$(jq -r '.repository' <<< "${row}")
             dbs=$(jq -c --arg db "${db}" --arg lock "${file}" --arg base "${base}" --arg repository "${repository}" --argjson diff "${diff}" '. + [{db: $db, lock: $lock, base: $base, repository: $repository, diff: $diff}]' <<< "${dbs}")
           done
 
@@ -239,14 +236,29 @@ jobs:
             done
           } >> "$GITHUB_OUTPUT"
 
+      - name: Set up Go 1.x
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v6
+        with:
+          go-version: "stable"
+          cache: false
+
+      - name: Install vuls
+        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        with:
+          package: "github.com/MaineK00n/vuls2/cmd/vuls@${{ steps.config.outputs.vuls2 }}"
+
       # The two locks hold only this source, or every member of its group
-      # (a detection ecosystem fed by several sources). The baseline is the
-      # lock as planned (this source at B); the target differs only in this
-      # source being at H. A source with "diff": false uses the target only.
+      # (a detection ecosystem fed by several sources) that the lock has.
+      # The baseline is the lock as planned (this source at B); the target
+      # differs only in this source being at H. A source with "diff": false
+      # uses the target only. vuls makes both from the lock, as the vuls
+      # that builds them reads it.
       #
       # The lock is read afresh here, so the row has to be the one planned:
       # the same repository, and still on the branch of this extract. A pull
-      # request to the lock repository can change either in between.
+      # request to the lock repository can change either in between. Its
+      # hold is released in the baseline only: a build reads no hold, and a
+      # hold set since the plan is for the lock job to keep.
       - name: Make mini-locks
         env:
           NAME: ${{ inputs.name }}
@@ -257,31 +269,24 @@ jobs:
           LOCK: lock/${{ matrix.lock }}
         run: |
           set -euo pipefail
-          row=$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit | "\(.repository) \(.branch)"' "${LOCK}")
-          if [ "${row}" != "${REPOSITORY} ${BRANCH}" ]; then
-            echo "::error::${NAME} is now '${row}' in the lock, not '${REPOSITORY} ${BRANCH}' as planned; left for the next extract"
-            exit 1
-          fi
           members=$(jq -c --arg n "${NAME}" '.sources as $s | ($s[$n].group // null) as $g | [$s | to_entries[] | select(.key == $n or ($g != null and .value.group == $g)) | .key]' db-guard.json)
           echo "members: ${members}"
-          jq --argjson m "${members}" --arg n "${NAME}" --arg c "${BASE_COMMIT}" '.sources |= [.[] | select(.name as $x | $m | index($x)) | if .name == $n then .dotgit.commit = $c else . end]' "${LOCK}" > base.lock.json
+          in_lock=$(vuls db lock show "${LOCK}" | jq -r --argjson m "${members}" '[.sources[] | select(.name as $x | $m | index($x)) | .name] | join(" ")')
+          read -ra names <<< "${in_lock}"
+          if ! vuls db lock show "${LOCK}" "${names[@]}" | vuls db lock set - "${NAME}" "${BASE_COMMIT}" --if-repository "${REPOSITORY}" --if-branch "${BRANCH}" --hold=false > base.lock.json; then
+            echo "::error::${NAME} in the lock is not the row planned, ${REPOSITORY} on ${BRANCH} (see above); left for the next extract"
+            exit 1
+          fi
           # The other members of a group are built at their lock commits,
           # the same on both sides. One without a commit would be built at
           # whatever its branch head is at each build, and the two sides
           # could then differ in more than ${NAME}.
-          unpinned=$(jq -r '[.sources[] | select(.type != "dotgit" or (.dotgit.commit | type) != "string" or (.dotgit.commit | test("^[0-9a-f]{40}$") | not)) | .name] | join(" ")' base.lock.json)
-          if [ -n "${unpinned}" ]; then
-            echo "::error::${LOCK}: not a dotgit with a 40-hex commit: ${unpinned}; ${NAME} is judged together with them, and every source of this lock has to be one"
+          if ! vuls db lock verify --pinned base.lock.json; then
+            echo "::error::${LOCK}: ${NAME} is judged together with the sources above, and every source of this lock has to be a dotgit with a commit"
             exit 1
           fi
-          jq --arg n "${NAME}" --arg c "${HEAD_COMMIT}" '.sources |= map(if .name == $n then .dotgit.commit = $c else . end)' base.lock.json > target.lock.json
+          vuls db lock set base.lock.json "${NAME}" "${HEAD_COMMIT}" --from "${BASE_COMMIT}" > target.lock.json
           cat base.lock.json target.lock.json
-
-      - name: Set up Go 1.x
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v6
-        with:
-          go-version: "stable"
-          cache: false
 
       - name: Install vuls-data-update
         uses: vulsio/vuls-data-db/.github/actions/go-install@main
@@ -324,11 +329,6 @@ jobs:
             exit 1
           fi
           rm -rf ./ancestry
-
-      - name: Install vuls
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
-        with:
-          package: "github.com/MaineK00n/vuls2/cmd/vuls@${{ steps.config.outputs.vuls2 }}"
 
       # The target is built on both paths, so an H that `vuls db build`
       # cannot add (an extracted format this vuls does not read yet) fails
@@ -399,12 +399,14 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # A separate job, so that the deploy key never shares a job with code
-  # downloaded at run time (the tools the guard job fetches with
-  # `go install`, the diff tools, the fixtures). A compromised download can
-  # make a guard pass or fail, and so move this one row to the H this
-  # workflow was called with, but it cannot push anything else to the lock
-  # repository: this job runs only the checkout action, git and jq, and
-  # takes nothing from the guard job but its result.
+  # downloaded at run time by name (the tools the guard job fetches with
+  # `go install` at a branch, the diff tools, the fixtures). A compromised
+  # download can make a guard pass or fail, and so move this one row to the
+  # H this workflow was called with, but it cannot push anything else to
+  # the lock repository: this job runs only code pinned by a hash (git and
+  # jq from the runner image, the actions by commit, and vuls at the commit
+  # db-guard.json pins, see .github/actions/install-lock-vuls), and takes
+  # nothing from the guard job but its result.
   lock:
     name: lock ${{ matrix.db }}
     needs: [plan, guard]
@@ -426,6 +428,21 @@ jobs:
             exit 1
           fi
 
+      # Read at this job's revision, as the vuls it installs: which vuls
+      # writes the lock is not for another job to say.
+      - name: Check out db-guard.json
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          sparse-checkout: |
+            db-guard.json
+            .github/actions/install-lock-vuls/
+          sparse-checkout-cone-mode: false
+
+      # Before the deploy key is put on disk by the checkout of the lock
+      # repository.
+      - name: Install vuls for the lock
+        uses: ./.github/actions/install-lock-vuls
+
       - name: Check out lock repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
@@ -433,13 +450,15 @@ jobs:
           ssh-key: ${{ secrets.LOCK_DEPLOY_KEY }}
           path: lock
 
-      # Compare-and-swap on the row: move it to H only while it is still at
-      # the B the guard judged, in the repository and on the branch it was
-      # judged in. A row moved by someone else meanwhile (an approve.yml
-      # run), or given another repository or branch (a pull request to the
-      # lock repository), is left alone and this job fails; the next extract
-      # judges again. A push rejected because another source's guard pushed
-      # first is retried from a fresh fetch, never rebased.
+      # Compare-and-swap on the row (`vuls db lock bump`): move it to H only
+      # while it is still at the B the guard judged, in the repository and on
+      # the branch it was judged in. A row moved by someone else meanwhile
+      # (an approve.yml run), or given another repository or branch (a pull
+      # request to the lock repository), is left alone and this job fails;
+      # the next extract judges again. A row held meanwhile, even one still
+      # at B, and a row already at H are left alone and this job passes. A
+      # push rejected because another source's guard pushed first is retried
+      # from a fresh fetch, never rebased.
       - name: Move the lock row to the extracted head
         working-directory: lock
         env:
@@ -461,30 +480,45 @@ jobs:
             git fetch --quiet origin "${branch}"
             git reset --quiet --hard "origin/${branch}"
 
-            # A hold set while the guard ran (approve.yml) wins, even over a
-            # row that is still at B.
-            if [ "$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.hold == true' "${LOCK}")" = "true" ]; then
-              echo "::warning::${LOCK}: ${NAME} was held while the guard ran; the row is left alone"
-              exit 0
-            fi
-
-            current=$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.commit' "${LOCK}")
-            if [ "${current}" = "${HEAD_COMMIT}" ]; then
-              echo "${LOCK}: ${NAME} is already at ${HEAD_COMMIT}"
-              exit 0
-            fi
-            if [ "${current}" != "${BASE_COMMIT}" ]; then
-              echo "::error::${LOCK}: ${NAME} moved from ${BASE_COMMIT} to '${current}' while the guard ran; left for the next extract"
-              exit 1
-            fi
-            row=$(jq -r --arg n "${NAME}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit | "\(.repository) \(.branch)"' "${LOCK}")
-            if [ "${row}" != "${REPOSITORY} ${BRANCH}" ]; then
-              echo "::error::${LOCK}: ${NAME} is now '${row}', not '${REPOSITORY} ${BRANCH}' as judged; left for the next extract"
+            # vuls writes through a symlink, into the file it points to, and
+            # git diff below looks at the link, which does not change: the
+            # write would pass as already done, with nothing committed.
+            if [ -L "${LOCK}" ]; then
+              echo "::error::${LOCK} is a symlink; a lock has to be a regular file"
               exit 1
             fi
 
-            jq --arg n "${NAME}" --arg c "${HEAD_COMMIT}" '.sources |= map(if .name == $n and .type == "dotgit" then .dotgit.commit = $c else . end)' "${LOCK}" > "${LOCK}.tmp"
-            mv "${LOCK}.tmp" "${LOCK}"
+            # The row as it is, for the messages: jq only reads what vuls
+            # printed.
+            if ! row=$(vuls db lock show "${LOCK}" "${NAME}" | jq -c '.sources[0].dotgit // {}'); then
+              echo "::error::${LOCK}: ${NAME} cannot be read (see above): the lock is not valid, or has no ${NAME} any more; left for the next extract"
+              exit 1
+            fi
+            current=$(jq -r '.commit // ""' <<< "${row}")
+            if ! vuls db lock bump "${LOCK}" "${NAME}" "${HEAD_COMMIT}" --from "${BASE_COMMIT}" --if-repository "${REPOSITORY}" --if-branch "${BRANCH}" -w; then
+              row_repository=$(jq -r '.repository // ""' <<< "${row}")
+              row_branch=$(jq -r '.branch // ""' <<< "${row}")
+              if [ "${row}" = "{}" ]; then
+                echo "::error::${LOCK}: ${NAME} is not a dotgit source any more; left for the next extract"
+              elif [ "${row_repository}" != "${REPOSITORY}" ] || [ "${row_branch}" != "${BRANCH}" ]; then
+                echo "::error::${LOCK}: ${NAME} is now ${row_repository} on ${row_branch}, not ${REPOSITORY} on ${BRANCH} as judged; left for the next extract"
+              elif [ -z "${current}" ]; then
+                echo "::error::${LOCK}: ${NAME} has no commit and follows its branch; every row of this lock needs one (a pull request to the lock repository sets it)"
+              elif [ "${current}" != "${BASE_COMMIT}" ]; then
+                echo "::error::${LOCK}: ${NAME} moved from ${BASE_COMMIT} to ${current} while the guard ran; left for the next extract"
+              else
+                echo "::error::${LOCK}: ${NAME} could not be moved from ${BASE_COMMIT} to ${HEAD_COMMIT} (see above); left for the next extract"
+              fi
+              exit 1
+            fi
+            if git diff --quiet -- "${LOCK}"; then
+              if [ "$(jq -r '.hold == true' <<< "${row}")" = "true" ]; then
+                echo "::warning::${LOCK}: ${NAME} was held while the guard ran; the row is left alone"
+              else
+                echo "${LOCK}: ${NAME} is already at ${HEAD_COMMIT}"
+              fi
+              exit 0
+            fi
             git add "${LOCK}"
             git commit --quiet -m "guard: ${NAME} ${BASE_COMMIT:0:12}..${HEAD_COMMIT:0:12} (${DB})" -m "Approved by the per-source guard: ${RUN_URL}"
             if git push --quiet origin "HEAD:${branch}"; then

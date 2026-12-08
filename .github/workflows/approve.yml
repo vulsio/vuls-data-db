@@ -87,6 +87,7 @@ jobs:
       TARGET: ${{ inputs.target }}
       FROM: ${{ inputs.from }}
       TO: ${{ inputs.to }}
+      HOLD: ${{ inputs.hold }}
     steps:
       - name: Check inputs
         run: |
@@ -97,6 +98,11 @@ jobs:
               exit 1
             fi
           done
+          # vuls would read a name that begins with "-" as a flag.
+          if [[ -z "${TARGET}" || "${TARGET}" == -* ]]; then
+            echo "::error::target '${TARGET}' is not a source name"
+            exit 1
+          fi
 
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -110,6 +116,11 @@ jobs:
         with:
           repository: ${{ steps.config.outputs.lock_repository }}
           path: lock
+
+      # The vuls the write job writes with, so that this job tries the same
+      # write.
+      - name: Install vuls for the lock
+        uses: ./.github/actions/install-lock-vuls
 
       - name: Set up Go 1.x
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v6
@@ -129,19 +140,24 @@ jobs:
         run: |
           set -euo pipefail
           lock="lock/db-${DB}.lock.json"
-          # A source is read the way `vuls db build` reads it: its type
-          # names the object that holds its data, and only a dotgit has a
-          # commit to set.
-          if ! repository=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.repository | select(type == "string" and . != "")' "${lock}"); then
-            echo "::error::${TARGET} is not a dotgit source of db-${DB}.lock.json; adding a source is a pull request to the lock repository"
+          # vuls reads the lock as `vuls db build` does, and makes the write
+          # of the write job without writing it: the source has to be a
+          # dotgit, at `from` unless it is already as asked. The hold is
+          # given as the write job gives it, so a held row is moved too.
+          if ! vuls db lock set "${lock}" "${TARGET}" "${TO}" --from "${FROM}" --hold="${HOLD}" > /dev/null; then
+            current=$(vuls db lock show "${lock}" "${TARGET}" 2> /dev/null | jq -r '.sources[0].dotgit.commit // ""' || true)
+            if [ "${current}" = "${TO}" ]; then
+              echo "::error::${TARGET} is already at ${TO}, not at ${FROM} as judged; to change the hold there, run this with from=${TO} to=${TO}"
+            else
+              echo "::error::${TARGET} cannot be set from ${FROM} to ${TO} in db-${DB}.lock.json (see above); adding a source, or changing its type, repository or branch, is a pull request to the lock repository"
+            fi
             exit 1
           fi
-          # Each row names the branch its commit is on; an empty name is
-          # no branch to check `to` against.
-          if ! branch=$(jq -er --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.branch | select(type == "string" and . != "")' "${lock}"); then
-            echo "::error::${TARGET} has no branch in db-${DB}.lock.json"
-            exit 1
-          fi
+          # jq only reads what vuls printed: the row of a dotgit, with its
+          # repository and the branch its commit is on.
+          row=$(vuls db lock show "${lock}" "${TARGET}" | jq -c '.sources[0].dotgit')
+          repository=$(jq -r '.repository' <<< "${row}")
+          branch=$(jq -r '.branch' <<< "${row}")
 
           # The pull lays the dotgit out as <host>/<repository path>/<tag>
           # (the lock names a tag, never a digest).
@@ -160,12 +176,13 @@ jobs:
             echo "branch=${branch}"
           } >> "$GITHUB_OUTPUT"
 
-  # Holds the deploy key, and for that reason runs no downloaded code:
-  # nothing but git, jq and gh from the runner image, and the checkout
-  # action. The row it writes comes from the inputs alone. It writes only
-  # while the row still names the repository and branch that `to` was checked
-  # against: a pull request to the lock repository can change either between
-  # the two jobs.
+  # Holds the deploy key, and for that reason runs only code pinned by a
+  # hash: git, jq and gh from the runner image, the actions by commit, and
+  # vuls at the commit db-guard.json pins (see
+  # .github/actions/install-lock-vuls). The row it writes comes from the
+  # inputs alone. It writes only while the row still names the repository
+  # and branch that `to` was checked against: a pull request to the lock
+  # repository can change either between the two jobs.
   write:
     name: write lock
     needs: check
@@ -193,12 +210,14 @@ jobs:
           fi
 
       # Read here, not taken from the check job: which repository this job
-      # pushes to and which workflow it starts are not for a job that ran
-      # downloaded code to say.
+      # pushes to, which workflow it starts and which vuls writes the lock
+      # are not for a job that ran downloaded code to say.
       - name: Check out db-guard.json
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          sparse-checkout: db-guard.json
+          sparse-checkout: |
+            db-guard.json
+            .github/actions/install-lock-vuls/
           sparse-checkout-cone-mode: false
 
       - name: Read DB config
@@ -209,6 +228,11 @@ jobs:
             echo "lock_repository=$(jq -r '.lock_repository' db-guard.json)"
             echo "workflow=$(jq -r --arg db "${DB}" '.dbs[$db].workflow' db-guard.json)"
           } >> "$GITHUB_OUTPUT"
+
+      # Before the deploy key is put on disk by the checkout of the lock
+      # repository.
+      - name: Install vuls for the lock
+        uses: ./.github/actions/install-lock-vuls
 
       - name: Check out lock repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -233,38 +257,52 @@ jobs:
             git fetch --quiet origin "${branch}"
             git reset --quiet --hard "origin/${branch}"
 
-            current=$(jq -r --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.commit' "${lock}")
-            held=$(jq -r --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit.hold == true' "${lock}")
-            if [ -z "${current}" ]; then
-              echo "::error::${lock}: ${TARGET} is not a dotgit source any more"
-              exit 1
-            fi
-            if [ "${current}" = "${TO}" ] && [ "${held}" = "${HOLD}" ]; then
-              echo "${lock}: ${TARGET} is already at ${TO} (hold: ${held})" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            # Compare-and-swap on the row: the judgment was made against
-            # FROM, so a row that moved since is not ours to write. That
-            # holds for a row someone else already moved to TO as well:
-            # writing there would set or release a hold the other run chose.
-            if [ "${current}" != "${FROM}" ]; then
-              if [ "${current}" = "${TO}" ]; then
-                echo "::error::${lock}: ${TARGET} is already at ${TO} (hold: ${held}), not at ${FROM} as judged; to change the hold there, run this with from=${TO} to=${TO}"
-              else
-                echo "::error::${lock}: ${TARGET} is at '${current}', not at ${FROM} as judged; look at the change from '${current}' again"
-              fi
-              exit 1
-            fi
-            row=$(jq -r --arg n "${TARGET}" '.sources[] | select(.name == $n and .type == "dotgit") | .dotgit | "\(.repository) \(.branch)"' "${lock}")
-            if [ "${row}" != "${CHECKED_REPOSITORY} ${CHECKED_BRANCH}" ]; then
-              echo "::error::${lock}: ${TARGET} is now '${row}', not '${CHECKED_REPOSITORY} ${CHECKED_BRANCH}' that ${TO} was checked against; run this again"
+            # vuls writes through a symlink, into the file it points to, and
+            # git diff below looks at the link, which does not change: the
+            # write would pass as already done, with nothing committed.
+            if [ -L "${lock}" ]; then
+              echo "::error::${lock} is a symlink; a lock has to be a regular file"
               exit 1
             fi
 
-            # The commit and the hold are one write, so no guard can read
-            # the one without the other.
-            jq --arg n "${TARGET}" --arg c "${TO}" --argjson h "${HOLD}" '.sources |= map(if .name == $n and .type == "dotgit" then .dotgit.commit = $c | if $h then .dotgit.hold = true else del(.dotgit.hold) end else . end)' "${lock}" > "${lock}.tmp"
-            mv "${lock}.tmp" "${lock}"
+            # The row as it is, for the messages: jq only reads what vuls
+            # printed.
+            if ! row=$(vuls db lock show "${lock}" "${TARGET}" | jq -c '.sources[0].dotgit // {}'); then
+              echo "::error::${lock}: ${TARGET} cannot be read (see above): the lock is not valid, or has no ${TARGET} any more"
+              exit 1
+            fi
+            current=$(jq -r '.commit // ""' <<< "${row}")
+            held=$(jq -r '.hold == true' <<< "${row}")
+            # Compare-and-swap on the row (`vuls db lock set`): the judgment
+            # was made against FROM, so a row that moved since is not ours to
+            # write. That holds for a row someone else already moved to TO as
+            # well: writing there would set or release a hold the other run
+            # chose. A row already as asked is left as it is. The row has to
+            # name the repository and branch that TO was checked against, and
+            # the commit and the hold are one write, so no guard can read the
+            # one without the other.
+            if ! vuls db lock set "${lock}" "${TARGET}" "${TO}" --from "${FROM}" --if-repository "${CHECKED_REPOSITORY}" --if-branch "${CHECKED_BRANCH}" --hold="${HOLD}" -w; then
+              row_repository=$(jq -r '.repository // ""' <<< "${row}")
+              row_branch=$(jq -r '.branch // ""' <<< "${row}")
+              if [ "${row}" = "{}" ]; then
+                echo "::error::${lock}: ${TARGET} is not a dotgit source any more"
+              elif [ "${row_repository}" != "${CHECKED_REPOSITORY}" ] || [ "${row_branch}" != "${CHECKED_BRANCH}" ]; then
+                echo "::error::${lock}: ${TARGET} is now ${row_repository} on ${row_branch}, not ${CHECKED_REPOSITORY} on ${CHECKED_BRANCH} that ${TO} was checked against; run this again"
+              elif [ -z "${current}" ]; then
+                echo "::error::${lock}: ${TARGET} has no commit and follows its branch, not at ${FROM} as judged; look at it again"
+              elif [ "${current}" = "${TO}" ] && [ "${FROM}" != "${TO}" ]; then
+                echo "::error::${lock}: ${TARGET} is already at ${TO} (hold: ${held}), not at ${FROM} as judged; to change the hold there, run this with from=${TO} to=${TO}"
+              elif [ "${current}" != "${FROM}" ]; then
+                echo "::error::${lock}: ${TARGET} is at ${current}, not at ${FROM} as judged; look at the change from ${current} again"
+              else
+                echo "::error::${lock}: ${TARGET} could not be set from ${FROM} to ${TO} (see above)"
+              fi
+              exit 1
+            fi
+            if git diff --quiet -- "${lock}"; then
+              echo "${lock}: ${TARGET} is already at ${TO} (hold: ${held})" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             git add "${lock}"
             note=""
             if [ "${held}" != "${HOLD}" ]; then

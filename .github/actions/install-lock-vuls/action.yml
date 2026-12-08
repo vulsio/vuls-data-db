@@ -1,0 +1,116 @@
+name: install-lock-vuls
+description: |
+  Install the vuls that reads and writes the locks of the lock repository:
+  vuls2 at the commit db-guard.json pins (`.lock_vuls2.commit`), built by
+  the Go release it names (`.lock_vuls2.go`), and put on PATH for the steps
+  after it.
+
+  A job that holds the lock deploy key runs only code pinned by a hash, and
+  this is how such a job gets vuls:
+    - vuls2 is the tree of the commit `.lock_vuls2.commit` names, fetched
+      with git, which checks what it fetches against that hash;
+    - every module it is built from is the version its go.mod names, with
+      the hash its go.sum has (-mod=readonly);
+    - Go is the release `.lock_vuls2.go` names, which the go command of the
+      runner image fetches as the module golang.org/toolchain and checks
+      against sum.golang.org (GOTOOLCHAIN). There is no setup-go: it would
+      download Go by its version, with no hash to check it against. In a
+      job that holds the key, nothing before this action changes the go on
+      PATH;
+    - the build reads no go env file, go.work or cache from earlier in the
+      job, so nothing there can loosen these checks.
+  A job that hands such a job what to write (the guard's `plan`, approve's
+  `check`) installs vuls this way too, so that the two read a lock the same
+  way.
+
+  It reads db-guard.json in the working directory. A workflow uses it as
+  `./.github/actions/install-lock-vuls`, from the revision of this
+  repository its job checked out: a job that holds the key takes no action
+  by branch.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the vuls2 pinned for the lock
+      id: pin
+      shell: bash
+      run: |
+        set -euo pipefail
+        commit=$(jq -r '.lock_vuls2.commit // ""' db-guard.json)
+        go=$(jq -r '.lock_vuls2.go // ""' db-guard.json)
+        if [[ ! "${commit}" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::db-guard.json .lock_vuls2.commit '${commit}' is not a 40-hex commit"
+          exit 1
+        fi
+        if [[ ! "${go}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::db-guard.json .lock_vuls2.go '${go}' is not a Go release such as 1.27.3"
+          exit 1
+        fi
+        {
+          echo "commit=${commit}"
+          echo "go=${go}"
+        } >> "$GITHUB_OUTPUT"
+
+    # Retried as ../go-install retries: a fetch now and then drops halfway.
+    - name: Fetch vuls2 at ${{ steps.pin.outputs.commit }}
+      shell: bash
+      env:
+        COMMIT: ${{ steps.pin.outputs.commit }}
+      run: |
+        set -euo pipefail
+        src="${RUNNER_TEMP}/lock-vuls/src"
+        git init --quiet "${src}"
+        for ((i = 1; ; i++)); do
+          if git -C "${src}" fetch --quiet --no-tags --depth 1 https://github.com/MaineK00n/vuls2.git "${COMMIT}"; then
+            break
+          fi
+          if ((i >= 5)); then
+            echo "::error::git fetch vuls2 ${COMMIT} failed ${i} times"
+            exit 1
+          fi
+          echo "::warning::git fetch vuls2 ${COMMIT} failed (attempt ${i}/5). Retrying in $((i * 15))s"
+          sleep $((i * 15))
+        done
+        git -C "${src}" checkout --quiet --detach "${COMMIT}"
+
+    # The environment is set on this step, so that nothing earlier in the
+    # job can loosen the checks: no go env file, no go.work, no GOFLAGS but
+    # -mod=readonly, and module and build caches of its own. Retried as
+    # ../go-install retries: proxy.golang.org and sum.golang.org now and
+    # then drop a read halfway.
+    - name: Build vuls with Go ${{ steps.pin.outputs.go }}
+      shell: bash
+      env:
+        GOTOOLCHAIN: go${{ steps.pin.outputs.go }}
+        GOENV: "off"
+        GOWORK: "off"
+        GOFLAGS: "-mod=readonly"
+        GOCACHEPROG: ""
+        GOPROXY: https://proxy.golang.org
+        GOSUMDB: sum.golang.org
+        GOPRIVATE: ""
+        GONOPROXY: ""
+        GONOSUMDB: ""
+        GOINSECURE: ""
+      run: |
+        set -euo pipefail
+        dir="${RUNNER_TEMP}/lock-vuls"
+        export GOMODCACHE="${dir}/mod" GOCACHE="${dir}/cache"
+        if ! command -v go > /dev/null; then
+          echo "::error::no go on PATH to fetch Go ${GOTOOLCHAIN#go} with"
+          exit 1
+        fi
+        cd "${dir}/src"
+        for ((i = 1; ; i++)); do
+          if go build -o "${dir}/bin/vuls" ./cmd/vuls; then
+            break
+          fi
+          if ((i >= 5)); then
+            echo "::error::go build vuls failed ${i} times"
+            exit 1
+          fi
+          echo "::warning::go build vuls failed (attempt ${i}/5). Retrying in $((i * 15))s"
+          sleep $((i * 15))
+        done
+        echo "${dir}/bin" >> "$GITHUB_PATH"
+        go version -m "${dir}/bin/vuls"
