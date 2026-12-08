@@ -29,6 +29,7 @@
     "apple-security-releases": {"fixtures": []},
     "cisa-kev": {"diff": false},
     "cisco-json": {"fixtures": ["cpe_cisco*"]},
+    "debian-security-tracker-api": {"fixtures": ["debian_*"]},
     "debian-security-tracker-salsa": {"fixtures": ["debian_*"]},
     "enisa-euvd-list": {"diff": false},
     "enisa-kev": {"diff": false},

@@ -45,7 +45,7 @@ on:
           # - conan-glsa
           # - debian-osv
           # - debian-oval
-          # - debian-security-tracker-api
+          - debian-security-tracker-api
           - debian-security-tracker-salsa
           - enisa-euvd-list
           - enisa-kev
