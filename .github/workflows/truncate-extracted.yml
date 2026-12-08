@@ -25,6 +25,7 @@ jobs:
           - cargo-ghsa
           - cisa-kev
           - cisco-json
+          - debian-security-tracker-api
           - debian-security-tracker-salsa
           - eol
           - enisa-euvd-list
