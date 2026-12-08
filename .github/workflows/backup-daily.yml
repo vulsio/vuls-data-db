@@ -43,6 +43,7 @@ jobs:
           - vuls-data-extracted-microsoft-cvrf
           - vuls-data-extracted-microsoft-msuc
           - vuls-data-extracted-microsoft-office-c2r
+          - vuls-data-extracted-microsoft-releaseinfo
           - vuls-data-extracted-microsoft-servicing
           - vuls-data-extracted-microsoft-wsusscn2
           - vuls-data-extracted-mitre-attack
@@ -154,6 +155,7 @@ jobs:
           - vuls-data-raw-microsoft-deployment
           - vuls-data-raw-microsoft-msuc
           - vuls-data-raw-microsoft-office-c2r
+          - vuls-data-raw-microsoft-releaseinfo
           - vuls-data-raw-microsoft-servicing
           - vuls-data-raw-microsoft-product
           - vuls-data-raw-microsoft-vulnerability
