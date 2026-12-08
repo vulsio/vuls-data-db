@@ -480,6 +480,14 @@ jobs:
             git fetch --quiet origin "${branch}"
             git reset --quiet --hard "origin/${branch}"
 
+            # vuls writes through a symlink, into the file it points to, and
+            # git diff below looks at the link, which does not change: the
+            # write would pass as already done, with nothing committed.
+            if [ -L "${LOCK}" ]; then
+              echo "::error::${LOCK} is a symlink; a lock has to be a regular file"
+              exit 1
+            fi
+
             # The row as it is, for the messages: jq only reads what vuls
             # printed.
             if ! row=$(vuls db lock show "${LOCK}" "${NAME}" | jq -c '.sources[0].dotgit // {}'); then
