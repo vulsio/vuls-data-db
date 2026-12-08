@@ -39,6 +39,7 @@
     "fedora-api": {"fixtures": ["fedora_*"]},
     "fortinet-csaf": {"fixtures": ["cpe_fortinet*"], "group": "fortinet"},
     "fortinet-cvrf": {"fixtures": ["cpe_fortinet*"], "group": "fortinet"},
+    "freexian-elts-tracker-api": {"fixtures": ["debian_*"]},
     "jvn-feed-rss": {"fixtures": ["cpe_jvn*"]},
     "microsoft-bulletin": {"fixtures": ["windows_*"], "group": "microsoft"},
     "microsoft-cvrf": {"fixtures": ["windows_*"], "group": "microsoft"},
