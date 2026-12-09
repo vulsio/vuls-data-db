@@ -1,0 +1,48 @@
+name: Verify actions.lock
+
+# .github/workflows/actions.lock pins every action the workflows use, and
+# those they use in turn, to a commit. A workflow listed in it runs the
+# pinned commits, and fails to start if it uses an action with no pin: no
+# job runs, and a scheduled fetch, extract or DB build simply does not
+# happen. A workflow not listed in it, such as a new one, is not held to
+# it: it takes its actions from their tags at run time, unless the
+# repository's Require lockfile policy is on, which blocks it.
+#
+# This fails when the lockfile is out of sync with the workflows, a
+# workflow missing from it included, or when a pin in it no longer
+# verifies upstream. To fix it, run `gh actions-lock` (gh extension
+# install github/gh-actions-lock) and commit the workflows and
+# actions.lock together. Never edit actions.lock by hand.
+#
+# Call an action of this repository as `$/.github/actions/<name>`, which
+# runs it at the commit the workflow runs and needs no lockfile entry, not
+# as `vulsio/vuls-data-db/.github/actions/<name>@main`, which the lockfile
+# would pin to the commit main was at when it was locked. Use
+# `./.github/actions/<name>` only for an action that has to run from the
+# revision the job checked out, as install-lock-vuls does, and that uses
+# no other action: the lockfile cannot follow `./`, so an action that a
+# `./` action uses would have no pin and fail the job. gh actions-lock
+# warns on each `./` action and fails on one that uses another action.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify actions.lock
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify actions.lock
+        uses: github/gh-actions-lock@verify/v0.5.1

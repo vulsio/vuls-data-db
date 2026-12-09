@@ -105,14 +105,14 @@ jobs:
           fi
 
       - name: Check out code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        uses: actions/checkout@v7.0.1
 
       - name: Read lock repository
         id: config
         run: echo "lock_repository=$(jq -r '.lock_repository' db-guard.json)" >> "$GITHUB_OUTPUT"
 
       - name: Check out lock repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        uses: actions/checkout@v7.0.1
         with:
           repository: ${{ steps.config.outputs.lock_repository }}
           path: lock
@@ -123,7 +123,7 @@ jobs:
         uses: ./.github/actions/install-lock-vuls
 
       - name: Set up Go 1.x
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v6
+        uses: actions/setup-go@v7.0.0
         with:
           go-version: "stable"
           cache: false
@@ -213,7 +213,7 @@ jobs:
       # pushes to, which workflow it starts and which vuls writes the lock
       # are not for a job that ran downloaded code to say.
       - name: Check out db-guard.json
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        uses: actions/checkout@v7.0.1
         with:
           sparse-checkout: |
             db-guard.json
@@ -235,7 +235,7 @@ jobs:
         uses: ./.github/actions/install-lock-vuls
 
       - name: Check out lock repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        uses: actions/checkout@v7.0.1
         with:
           repository: ${{ steps.config.outputs.lock_repository }}
           ssh-key: ${{ secrets.LOCK_DEPLOY_KEY }}
