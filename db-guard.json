@@ -44,7 +44,7 @@
     "fedora-api": {"fixtures": ["fedora_*"]},
     "fortinet-csaf": {"fixtures": ["cpe_fortinet*"], "group": "fortinet"},
     "fortinet-cvrf": {"fixtures": ["cpe_fortinet*"], "group": "fortinet"},
-    "jvn-feed-rss": {"fixtures": ["cpe_jvn*"]},
+    "jvn-feed-rss": {"fixtures": ["cpe_*"]},
     "microsoft-bulletin": {"fixtures": ["windows_*"], "group": "microsoft"},
     "microsoft-cvrf": {"fixtures": ["windows_*"], "group": "microsoft"},
     "microsoft-msuc": {"fixtures": ["windows_*"], "group": "microsoft"},
@@ -57,7 +57,7 @@
     "mitre-cwe": {"diff": false},
     "msf": {"diff": false},
     "nuclei-repository": {"diff": false},
-    "nvd-feed-cve-v2": {"fixtures": ["cpe_nvd*", "cpe_kernel*"]},
+    "nvd-feed-cve-v2": {"fixtures": ["cpe_*"]},
     "oracle-linux": {"fixtures": ["oracle_*"]},
     "paloalto-json": {"fixtures": ["cpe_paloalto*"]},
     "redhat-cve": {"fixtures": []},
@@ -66,6 +66,6 @@
     "suse-oval": {"fixtures": ["opensuse_*", "sles*"]},
     "ubuntu-cve-tracker": {"fixtures": ["ubuntu_*"]},
     "vulncheck-kev": {"diff": false},
-    "vulncheck-nist-nvd2": {"fixtures": ["cpe_nvd*", "cpe_kernel*"]}
+    "vulncheck-nist-nvd2": {"fixtures": ["cpe_*"]}
   }
 }
