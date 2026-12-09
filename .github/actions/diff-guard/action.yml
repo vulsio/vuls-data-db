@@ -235,7 +235,7 @@ runs:
         echo "BASELINE_DB=./baseline.db" >> "$GITHUB_ENV"
 
     - name: Install vuls0 (future-architect/vuls master)
-      uses: ./.github/actions/go-install
+      uses: $/.github/actions/go-install
       with:
         package: github.com/future-architect/vuls/cmd/vuls@master
         gobin: /tmp/vuls0-bin
@@ -396,7 +396,7 @@ runs:
     # Additional check with a slightly older vuls0 binary (pinned commit) to
     # catch regressions that only surface against past vuls0 versions.
     - name: Install vuls0 for older-binary check (pinned commit)
-      uses: ./.github/actions/go-install
+      uses: $/.github/actions/go-install
       with:
         package: github.com/future-architect/vuls/cmd/vuls@${{ inputs.vuls0_old_ref }}
         gobin: /tmp/vuls0-old-bin

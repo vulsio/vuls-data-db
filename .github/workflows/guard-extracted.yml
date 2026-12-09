@@ -243,7 +243,7 @@ jobs:
           cache: false
 
       - name: Install vuls
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: "github.com/MaineK00n/vuls2/cmd/vuls@${{ steps.config.outputs.vuls2 }}"
 
@@ -289,7 +289,7 @@ jobs:
           cat base.lock.json target.lock.json
 
       - name: Install vuls-data-update
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@nightly
 
@@ -360,7 +360,7 @@ jobs:
       - name: Run diff guard
         id: diff_guard
         if: ${{ matrix.diff }}
-        uses: ./.github/actions/diff-guard
+        uses: $/.github/actions/diff-guard
         with:
           target_db: ./vuls.db
           baseline_db: ./baseline.db

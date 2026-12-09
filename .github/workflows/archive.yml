@@ -282,7 +282,7 @@ jobs:
           cache: false
 
       - name: Install vuls-data-update
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@main
 

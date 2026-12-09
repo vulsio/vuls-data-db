@@ -87,12 +87,12 @@ jobs:
       # read from the installed binary. Installed before the pulls below, which
       # write into this checkout and would leave the build marked +dirty.
       - name: Install filter-vuls-data-extracted-redhat
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: .
 
       - name: Install vuls-data-update
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@main
 
@@ -127,7 +127,7 @@ jobs:
           fi
 
       - name: Commit
-        uses: vulsio/vuls-data-db/.github/actions/commit@main
+        uses: $/.github/actions/commit
         with:
           dir: ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }}-rhel
           check-run-id: ${{ job.check_run_id }}

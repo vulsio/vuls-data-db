@@ -147,12 +147,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y jq zstd
 
       - name: Install vuls-data-update
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@main
 
       - name: Install vuls
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: github.com/MaineK00n/vuls2/cmd/vuls@main
 
@@ -211,7 +211,7 @@ jobs:
         # block (the single source of truth). A workflow_dispatch input,
         # when supplied, replaces the corresponding env value for that
         # run only.
-        uses: ./.github/actions/diff-guard
+        uses: $/.github/actions/diff-guard
         with:
           target_db: ./vuls.db
           baseline_repository: ghcr.io/vulsio/vuls-nightly-db:${{ steps.save_schema_version.outputs.schema_version }}
