@@ -68,6 +68,9 @@ jobs:
           - tag: vuls-data-raw-cert-bund-csaf
             pack-threads: 2
             pack-windowMemory: 4g
+          - tag: vuls-data-raw-certcc-vince
+            pack-threads: 2
+            pack-windowMemory: 4g
           - tag: vuls-data-raw-chainguard-osv
             pack-threads: 2
             pack-windowMemory: 4g

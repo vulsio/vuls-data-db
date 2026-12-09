@@ -27,6 +27,7 @@ on:
           # - cargo-db
           - cargo-ghsa
           - cargo-osv
+          - certcc-vince
           - chainguard-osv
           - chainguard-secdb
           - cisa-kev

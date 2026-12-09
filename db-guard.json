@@ -27,6 +27,7 @@
     "alpine-secdb": {"fixtures": ["alpine_*"]},
     "amazon": {"fixtures": ["amazon_*"]},
     "apple-security-releases": {"fixtures": []},
+    "certcc-vince": {"diff": false},
     "cisa-kev": {"diff": false},
     "cisco-json": {"fixtures": ["cpe_cisco*"]},
     "debian-security-tracker-salsa": {"fixtures": ["debian_*"]},
