@@ -147,6 +147,7 @@ on:
           # - ubuntu-vex
           - vulncheck-kev
           - vulncheck-nist-nvd2
+          - vulnerability-lookup-sighting
           # - wolfi-osv
       branch:
         required: true

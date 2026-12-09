@@ -148,6 +148,7 @@ jobs:
           # - "ubuntu-vex"
           - "vulncheck-kev"
           - "vulncheck-nist-nvd2"
+          - "vulnerability-lookup-sighting"
           # - "wolfi-osv"
     uses: ./.github/workflows/extract-main.yml
     permissions:
@@ -290,6 +291,7 @@ jobs:
           # - "ubuntu-vex"
           - "vulncheck-kev"
           - "vulncheck-nist-nvd2"
+          - "vulnerability-lookup-sighting"
           # - "wolfi-osv"
     uses: ./.github/workflows/extract-main.yml
     permissions:

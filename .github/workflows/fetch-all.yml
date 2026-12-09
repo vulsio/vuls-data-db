@@ -173,6 +173,7 @@ jobs:
           - "ubuntu-oval"
           - "ubuntu-usndb"
           - "ubuntu-vex"
+          - "vulnerability-lookup-sighting"
           - "wolfi-osv"
           - "wolfi-secdb"
           - "wrlinux"

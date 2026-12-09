@@ -557,6 +557,9 @@ jobs:
           - tag: vuls-data-raw-vulncheck-nist-nvd2
             pack-threads: 2
             pack-windowMemory: 4g
+          - tag: vuls-data-raw-vulnerability-lookup-sighting
+            pack-threads: 2
+            pack-windowMemory: 4g
           - tag: vuls-data-raw-wolfi-osv
             pack-threads: 2
             pack-windowMemory: 4g

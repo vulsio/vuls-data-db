@@ -61,6 +61,7 @@
     "suse-oval": {"fixtures": ["opensuse_*", "sles*"]},
     "ubuntu-cve-tracker": {"fixtures": ["ubuntu_*"]},
     "vulncheck-kev": {"diff": false},
-    "vulncheck-nist-nvd2": {"fixtures": ["cpe_nvd*", "cpe_kernel*"]}
+    "vulncheck-nist-nvd2": {"fixtures": ["cpe_nvd*", "cpe_kernel*"]},
+    "vulnerability-lookup-sighting": {"diff": false}
   }
 }
