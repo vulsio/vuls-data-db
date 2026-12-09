@@ -60,7 +60,7 @@
     "nvd-feed-cve-v2": {"fixtures": ["cpe_nvd*", "cpe_kernel*"]},
     "oracle-linux": {"fixtures": ["oracle_*"]},
     "paloalto-json": {"fixtures": ["cpe_paloalto*"]},
-    "redhat-cve": {"diff": false},
+    "redhat-cve": {"fixtures": []},
     "redhat-vex-v1-rhel": {"fixtures": ["rhel_*"]},
     "rocky-errata": {"fixtures": ["rocky_*"]},
     "suse-oval": {"fixtures": ["opensuse_*", "sles*"]},
