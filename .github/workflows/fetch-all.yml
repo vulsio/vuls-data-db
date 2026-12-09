@@ -119,6 +119,7 @@ jobs:
           - "nvd-feed-cpe-v2"
           - "nvd-feed-cpematch-v2"
           - "nvd-feed-cve-v2"
+          - "openbsd-errata"
           - "openeuler-csaf"
           - "openeuler-cvrf"
           - "openssh-security"

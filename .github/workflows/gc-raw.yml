@@ -371,6 +371,9 @@ jobs:
           - tag: vuls-data-raw-nvd-feed-cve-v2
             pack-threads: 2
             pack-windowMemory: 4g
+          - tag: vuls-data-raw-openbsd-errata
+            pack-threads: 2
+            pack-windowMemory: 4g
           - tag: vuls-data-raw-openeuler-csaf
             pack-threads: 2
             pack-windowMemory: 4g
