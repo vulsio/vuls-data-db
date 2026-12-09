@@ -1,4 +1,4 @@
-name: Fetch Cisco (CVRF, CSAF)
+name: Fetch Cisco (CVRF or CSAF)
 
 run-name: "Fetch vuls-data-raw-${{ inputs.target }} by @${{ github.actor }}"
 

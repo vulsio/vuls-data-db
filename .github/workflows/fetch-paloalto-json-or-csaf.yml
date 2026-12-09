@@ -1,4 +1,4 @@
-name: Fetch Palo Alto (JSON, CSAF)
+name: Fetch Palo Alto (JSON or CSAF)
 
 run-name: "Fetch vuls-data-raw-${{ inputs.target }} by @${{ github.actor }}"
 
