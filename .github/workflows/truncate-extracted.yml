@@ -38,8 +38,10 @@ jobs:
           - fortinet-csaf
           - fortinet-cvrf
           - freebsd
-          - jvn-feed-detail
-          - jvn-feed-rss
+          - jvn-feed-detail-en
+          - jvn-feed-detail-ja
+          - jvn-feed-rss-en
+          - jvn-feed-rss-ja
           - microsoft-bulletin
           - microsoft-cvrf
           - microsoft-msuc

@@ -82,10 +82,16 @@ jobs:
           - tag: vuls-data-extracted-freebsd
             pack-threads: 2
             pack-windowMemory: 4g
-          - tag: vuls-data-extracted-jvn-feed-detail
+          - tag: vuls-data-extracted-jvn-feed-detail-en
             pack-threads: 2
             pack-windowMemory: 4g
-          - tag: vuls-data-extracted-jvn-feed-rss
+          - tag: vuls-data-extracted-jvn-feed-detail-ja
+            pack-threads: 2
+            pack-windowMemory: 4g
+          - tag: vuls-data-extracted-jvn-feed-rss-en
+            pack-threads: 2
+            pack-windowMemory: 4g
+          - tag: vuls-data-extracted-jvn-feed-rss-ja
             pack-threads: 2
             pack-windowMemory: 4g
           - tag: vuls-data-extracted-microsoft-bulletin
