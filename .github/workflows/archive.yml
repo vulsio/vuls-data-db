@@ -197,6 +197,7 @@ on:
           - vuls-data-raw-vulncheck-kev
           - vuls-data-raw-vulncheck-nist-nvd
           - vuls-data-raw-vulncheck-nist-nvd2
+          - vuls-data-raw-vulnerability-lookup-sighting
           - vuls-data-raw-wolfi-osv
           - vuls-data-raw-wolfi-secdb
           - vuls-data-raw-wrlinux

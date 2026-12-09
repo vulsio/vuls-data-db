@@ -72,6 +72,7 @@ jobs:
           - ubuntu-cve-tracker
           - vulncheck-kev
           - vulncheck-nist-nvd2
+          - vulnerability-lookup-sighting
     uses: ./.github/workflows/truncate.yml
     permissions:
       contents: read

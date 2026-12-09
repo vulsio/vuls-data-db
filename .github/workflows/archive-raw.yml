@@ -195,6 +195,7 @@ jobs:
           - "vulncheck-kev"
           - "vulncheck-nist-nvd"
           - "vulncheck-nist-nvd2"
+          - "vulnerability-lookup-sighting"
           - "wolfi-osv"
           - "wolfi-secdb"
           - "wrlinux"
