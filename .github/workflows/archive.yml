@@ -81,9 +81,12 @@ on:
           # - vuls-data-raw-golang-vulndb
           - vuls-data-raw-haskell-ghc-osv
           - vuls-data-raw-haskell-hackage-osv
-          - vuls-data-raw-jvn-feed-detail
-          - vuls-data-raw-jvn-feed-product
-          - vuls-data-raw-jvn-feed-rss
+          - vuls-data-raw-jvn-feed-detail-en
+          - vuls-data-raw-jvn-feed-detail-ja
+          - vuls-data-raw-jvn-feed-product-en
+          - vuls-data-raw-jvn-feed-product-ja
+          - vuls-data-raw-jvn-feed-rss-en
+          - vuls-data-raw-jvn-feed-rss-ja
           - vuls-data-raw-k8s-json
           - vuls-data-raw-k8s-osv
           - vuls-data-raw-linux-osv

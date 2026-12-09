@@ -209,13 +209,22 @@ jobs:
           - tag: vuls-data-raw-haskell-hackage-osv
             pack-threads: 2
             pack-windowMemory: 4g
-          - tag: vuls-data-raw-jvn-feed-detail
+          - tag: vuls-data-raw-jvn-feed-detail-en
             pack-threads: 2
             pack-windowMemory: 4g
-          - tag: vuls-data-raw-jvn-feed-product
+          - tag: vuls-data-raw-jvn-feed-detail-ja
             pack-threads: 2
             pack-windowMemory: 4g
-          - tag: vuls-data-raw-jvn-feed-rss
+          - tag: vuls-data-raw-jvn-feed-product-en
+            pack-threads: 2
+            pack-windowMemory: 4g
+          - tag: vuls-data-raw-jvn-feed-product-ja
+            pack-threads: 2
+            pack-windowMemory: 4g
+          - tag: vuls-data-raw-jvn-feed-rss-en
+            pack-threads: 2
+            pack-windowMemory: 4g
+          - tag: vuls-data-raw-jvn-feed-rss-ja
             pack-threads: 2
             pack-windowMemory: 4g
           - tag: vuls-data-raw-k8s-json
