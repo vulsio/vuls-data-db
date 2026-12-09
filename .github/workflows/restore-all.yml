@@ -32,6 +32,7 @@ jobs:
           - vuls-data-extracted-apple-security-releases
           - vuls-data-extracted-arch
           - vuls-data-extracted-cargo-ghsa
+          - vuls-data-extracted-certcc-vince
           - vuls-data-extracted-cisa-kev
           - vuls-data-extracted-cisco-json
           - vuls-data-extracted-debian-security-tracker-salsa
@@ -99,6 +100,7 @@ jobs:
           - vuls-data-raw-cargo-ghsa
           - vuls-data-raw-cargo-osv
           - vuls-data-raw-cert-bund-csaf
+          - vuls-data-raw-certcc-vince
           - vuls-data-raw-chainguard-osv
           - vuls-data-raw-chainguard-secdb
           - vuls-data-raw-cisa-coun7er

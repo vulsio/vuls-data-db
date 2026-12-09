@@ -35,6 +35,7 @@ on:
           # - cargo-ghsa
           # - cargo-osv
           # - cargo-db
+          - certcc-vince
           # - chainguard-osv
           - cisa-kev
           - cisco-json

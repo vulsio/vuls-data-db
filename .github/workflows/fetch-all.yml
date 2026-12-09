@@ -35,6 +35,7 @@ jobs:
           - "cargo-ghsa"
           - "cargo-osv"
           - "cert-bund-csaf"
+          - "certcc-vince"
           - "chainguard-osv"
           - "chainguard-secdb"
           - "cisa-coun7er"

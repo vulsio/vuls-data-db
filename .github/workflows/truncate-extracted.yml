@@ -23,6 +23,7 @@ jobs:
           - apple-security-releases
           - arch
           - cargo-ghsa
+          - certcc-vince
           - cisa-kev
           - cisco-json
           - debian-security-tracker-salsa

@@ -37,6 +37,9 @@ jobs:
           - tag: vuls-data-extracted-cargo-ghsa
             pack-threads: 2
             pack-windowMemory: 4g
+          - tag: vuls-data-extracted-certcc-vince
+            pack-threads: 2
+            pack-windowMemory: 4g
           - tag: vuls-data-extracted-cisa-kev
             pack-threads: 2
             pack-windowMemory: 4g
