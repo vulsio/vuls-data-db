@@ -11,9 +11,12 @@ run-name: "Promote :${{ inputs.tag }} <- ${{ inputs.digest }} by @${{ github.act
 # approve.yml). This workflow is for putting a tag back on an earlier digest
 # when a published DB has to be withdrawn at once. It moves the tag only:
 # the lock stays as it is, so the next build publishes the lock again unless
-# the source is rolled back (and held) with approve.yml as well. The run
-# records who moved the tag (instead of running `vuls-data-update dotgit
-# registry tag` from someone's terminal where no audit trail remains).
+# the source is rolled back (and held) with approve.yml as well. Cancel a
+# run of that DB's workflow that is in progress before running this one: it
+# built from the lock as it was when it started, and it tags its digest when
+# it finishes, over the tag put back here. The run records who moved the
+# tag (instead of running `vuls-data-update dotgit registry tag` from
+# someone's terminal where no audit trail remains).
 
 on:
   workflow_dispatch:
