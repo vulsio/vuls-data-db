@@ -2,16 +2,21 @@ name: DB(Promote Digest)
 
 run-name: "Promote :${{ inputs.tag }} <- ${{ inputs.digest }} by @${{ github.actor }}"
 
-# Manual recovery workflow for attaching a tag (latest / nightly / 0) to a
-# tagless image digest on ghcr.io/vulsio/vuls-nightly-db.
+# Manual recovery workflow for attaching a tag (latest / nightly / 0) to an
+# image digest on ghcr.io/vulsio/vuls-nightly-db.
 #
-# Background: db-main.yml and db-nightly.yml always push the candidate image
-# tagless first, then promote a tag onto the verified digest only when the
-# diff-guard passes. When diff-guard fails (e.g. on large DB changes), the
-# candidate stays untagged. After an operator manually inspects the diff and
-# decides it is safe to promote, this workflow records the tag-promotion as a
-# GitHub Actions run (instead of running `vuls-data-update dotgit registry tag`
-# from someone's terminal where no audit trail remains).
+# Background: db-main.yml and db-nightly.yml build from their locks in the
+# lock repository and tag every DB they build; what goes into a DB is
+# judged per source, before it enters the lock (guard-extracted.yml,
+# approve.yml). This workflow is for putting a tag back on an earlier digest
+# when a published DB has to be withdrawn at once. It moves the tag only:
+# the lock stays as it is, so the next build publishes the lock again unless
+# the source is rolled back (and held) with approve.yml as well. Cancel a
+# run of that DB's workflow that is in progress before running this one: it
+# built from the lock as it was when it started, and it tags its digest when
+# it finishes, over the tag put back here. The run records who moved the
+# tag (instead of running `vuls-data-update dotgit registry tag` from
+# someone's terminal where no audit trail remains).
 
 on:
   workflow_dispatch:
