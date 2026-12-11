@@ -1,0 +1,92 @@
+name: Fetch Ubuntu Kernel Package Kbuild
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fetch-ubuntu-kbuild-package
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    name: Fetch vuls-data-raw-ubuntu-kbuild-package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DATA_DIR: ghcr.io/${{ github.repository }}/vuls-data-raw-ubuntu-kbuild-package
+      IMAGE_REF: ghcr.io/${{ github.repository }}:vuls-data-raw-ubuntu-kbuild-package
+      TARBALL: vuls-data-raw-ubuntu-kbuild-package.tar.zst
+    steps:
+      - name: Check out vuls-data-update
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          repository: MaineK00n/vuls-data-update
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Go 1.x
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v6
+        with:
+          go-version-file: "go.mod"
+
+      - name: Install vuls-data-update
+        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        with:
+          package: ./cmd/vuls-data-update
+
+      - name: Restore the Ubuntu package dataset
+        run: |
+          set -euo pipefail
+          git config --global gc.auto 0
+          git config --global maintenance.auto false
+          git config --global user.email action@github.com
+          git config --global user.name "GitHub Action"
+
+          vuls-data-update dotgit pull --dir . --checkout main "${IMAGE_REF}"
+          if [[ -n $(git -C "${DATA_DIR}" ls-files) ]]; then
+            git -C "${DATA_DIR}" restore --worktree -- .
+          fi
+
+      - name: Fetch the pinned Jammy build
+        run: |
+          vuls-data-update fetch ubuntu-kbuild-package \
+            pkg/fetch/ubuntu/kbuild-package/jammy-example.json --dir "${DATA_DIR}"
+
+      - name: Verify raw data can be rebuilt from origin
+        run: |
+          set -euo pipefail
+          rebuild="$(mktemp -d --tmpdir=. ubuntu-kbuild-rebuild.XXXXXXXX)"
+          trap 'rm -rf -- "${rebuild}"' EXIT
+          cp -al -- "${DATA_DIR}/origin" "${rebuild}/origin"
+          vuls-data-update fetch ubuntu-kbuild-package --offline --dir "${rebuild}"
+          diff -qr -- "${DATA_DIR}/raw" "${rebuild}/raw"
+
+      - name: Check for changes
+        id: changes
+        run: |
+          set -euo pipefail
+          if [[ -n $(git -C "${DATA_DIR}" status --porcelain) ]]; then
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Commit
+        if: steps.changes.outputs.changed == 'true'
+        uses: vulsio/vuls-data-db/.github/actions/commit@main
+        with:
+          dir: ${{ env.DATA_DIR }}
+          check-run-id: ${{ job.check_run_id }}
+
+      - name: Create dotgit tarball
+        if: steps.changes.outputs.changed == 'true'
+        run: vuls-data-update dotgit compress "${DATA_DIR}"
+
+      - name: Publish the Ubuntu package dataset
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: vuls-data-update dotgit registry push --force --token "${GITHUB_TOKEN}" "${IMAGE_REF}" "${TARBALL}"
