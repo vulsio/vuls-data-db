@@ -102,8 +102,19 @@ jobs:
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-extracted-${{ inputs.target }}-rhel
         run: vuls-data-update dotgit pull --dir . --checkout ${{ inputs.branch }} ghcr.io/${{ github.repository }}:vuls-data-extracted-${{ inputs.target }}-rhel
 
+      # The output is also kept for the next step; the status is the filter's alone.
       - name: Filter
-        run: filter-vuls-data-extracted-redhat ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }} affected_repository_list.json ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }}-rhel
+        id: filter
+        run: |
+          set +e
+          filter-vuls-data-extracted-redhat ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }} affected_repository_list.json ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }}-rhel 2>&1 | tee "${RUNNER_TEMP}/annotate-error.log"
+          exit "${PIPESTATUS[0]}"
+
+      - name: Annotate the filter error
+        if: ${{ failure() && steps.filter.outcome == 'failure' }}
+        uses: $/.github/actions/annotate-error
+        with:
+          title: extract ${{ inputs.target }}-rhel@${{ inputs.branch }}
 
       - name: Set Git remote
         run: |
