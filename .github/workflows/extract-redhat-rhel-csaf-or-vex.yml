@@ -112,7 +112,7 @@ jobs:
 
       - name: Annotate the filter error
         if: ${{ failure() && steps.filter.outcome == 'failure' }}
-        uses: $/.github/actions/annotate-error
+        uses: vulsio/vuls-data-db/.github/actions/annotate-error@main
         with:
           title: extract ${{ inputs.target }}-rhel@${{ inputs.branch }}
 

@@ -86,7 +86,7 @@ jobs:
 
       - name: Annotate the extract error
         if: ${{ failure() && steps.extract.outcome == 'failure' }}
-        uses: $/.github/actions/annotate-error
+        uses: vulsio/vuls-data-db/.github/actions/annotate-error@main
         with:
           title: extract redhat-oval-v1-rhel@${{ inputs.branch }}
 

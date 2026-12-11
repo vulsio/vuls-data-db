@@ -12,9 +12,10 @@ description: |
   `${RUNNER_TEMP}/annotate-error.log`, and ends with the status of the
   command (`set +e`, then `exit "${PIPESTATUS[0]}"` after the pipeline into
   `tee`), so that keeping the output cannot change the result. The step after
-  it calls this action when that one failed, as
-  `$/.github/actions/annotate-error`: the action at the commit the workflow
-  runs at, which needs no checkout of this repository.
+  it calls this action when that one failed.
+
+  Workflows, most of which do not check out this repository, call it as
+  `vulsio/vuls-data-db/.github/actions/annotate-error@main`.
 
 inputs:
   title:
