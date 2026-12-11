@@ -84,8 +84,19 @@ jobs:
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-extracted-${{ inputs.target }}
         run: vuls-data-update dotgit pull --dir . --checkout ${{ inputs.branch }} ghcr.io/${{ github.repository }}:vuls-data-extracted-${{ inputs.target }}
 
+      # The output is also kept for the next step; the status is the extract's alone.
       - name: Extract
-        run: vuls-data-update extract ${{ inputs.target }} --dir ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }} ghcr.io/${{ github.repository }}/vuls-data-raw-${{ inputs.target }} ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-repository-to-cpe
+        id: extract
+        run: |
+          set +e
+          vuls-data-update extract ${{ inputs.target }} --dir ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }} ghcr.io/${{ github.repository }}/vuls-data-raw-${{ inputs.target }} ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-repository-to-cpe 2>&1 | tee "${RUNNER_TEMP}/annotate-error.log"
+          exit "${PIPESTATUS[0]}"
+
+      - name: Annotate the extract error
+        if: ${{ failure() && steps.extract.outcome == 'failure' }}
+        uses: vulsio/vuls-data-db/.github/actions/annotate-error@main
+        with:
+          title: extract ${{ inputs.target }}@${{ inputs.branch }}
 
       - name: Set Git remote
         run: |

@@ -1,0 +1,32 @@
+name: annotate-error
+description: |
+  Annotate the job with the error a failed command printed.
+
+  A step that fails is annotated by the runner with its exit code and nothing
+  else. What went wrong is in the log, where vuls-data-update prints a stack
+  trace after every message of an error. This action puts the messages,
+  without the stack traces, into an error annotation, which the summary page
+  of the run lists.
+
+  The step that runs the command keeps its output, both streams, in
+  `${RUNNER_TEMP}/annotate-error.log`, and ends with the status of the
+  command (`set +e`, then `exit "${PIPESTATUS[0]}"` after the pipeline into
+  `tee`), so that keeping the output cannot change the result. The step after
+  it calls this action when that one failed.
+
+  Workflows, most of which do not check out this repository, call it as
+  `vulsio/vuls-data-db/.github/actions/annotate-error@main`.
+
+inputs:
+  title:
+    description: The title of the annotation, as `extract microsoft-cvrf@main`.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Annotate ${{ inputs.title }}
+      shell: bash
+      env:
+        TITLE: ${{ inputs.title }}
+      run: bash "${GITHUB_ACTION_PATH}/annotate.sh" "${RUNNER_TEMP}/annotate-error.log" "${TITLE}"
