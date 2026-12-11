@@ -333,6 +333,13 @@ jobs:
       contents: read
       packages: write
 
+  fetch-ubuntu-kbuild-package:
+    name: Fetch vuls-data-raw-ubuntu-kbuild-package
+    uses: ./.github/workflows/fetch-ubuntu-kbuild-package.yml
+    permissions:
+      contents: read
+      packages: write
+
   fetch-variot:
     name: Fetch vuls-data-raw-${{ matrix.target }}
     strategy:
@@ -390,6 +397,7 @@ jobs:
         fetch-nuclei-api,
         fetch-paloalto-json-or-csaf,
         fetch-redhat-package-manifest,
+        fetch-ubuntu-kbuild-package,
         fetch-variot,
         fetch-vulncheck,
       ]
