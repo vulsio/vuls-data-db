@@ -224,7 +224,13 @@ jobs:
           - tag: vuls-data-raw-k8s-osv
             pack-threads: 2
             pack-windowMemory: 4g
+          - tag: vuls-data-raw-linux-kbuild
+            pack-threads: 2
+            pack-windowMemory: 4g
           - tag: vuls-data-raw-linux-osv
+            pack-threads: 2
+            pack-windowMemory: 4g
+          - tag: vuls-data-raw-linux-vulns
             pack-threads: 2
             pack-windowMemory: 4g
           - tag: vuls-data-raw-mageia-osv
