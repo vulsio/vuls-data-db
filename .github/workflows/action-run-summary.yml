@@ -223,7 +223,9 @@ jobs:
           # with its stack frame after it (a function line, then its file on
           # a line indented by a tab), so the messages are the lines left
           # once the frames are taken out, after the last line logged through
-          # slog (`2026/12/09 19:39:08 INFO ...`), or that line when it is an
+          # slog (`2026/12/09 19:39:08 INFO ...`) or the last redraw of a
+          # progress bar (`(5/65, 4 it/s)`, logged as a line per redraw; what
+          # follows it on its line is kept), or the slog line when it is an
           # ERROR and nothing follows it. An error printed on one line comes
           # out of the same reading.
           #
@@ -291,6 +293,11 @@ jobs:
                 }
                 ingroup || done   { next }
                 /^##\[/           { next }
+                /\([0-9]+\/(-|[0-9]+), [0-9.]+ it\/(s|min|hr)\)/ {
+                  reset()
+                  sub(/^.*\([0-9]+\/(-|[0-9]+), [0-9.]+ it\/(s|min|hr)\)( \[[0-9hms:]+\])? */, "")
+                  if ($0 ~ /^[ \t]*$/) next
+                }
                 /^[0-9][0-9][0-9][0-9]\/[0-9][0-9]\/[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] (DEBUG|INFO|WARN|ERROR)([+-][0-9]+)? / {
                   reset(); slog = ($3 ~ /^ERROR([+-][0-9]+)?$/) ? $0 : ""; next
                 }
@@ -464,7 +471,10 @@ jobs:
               info_start=$((trace_start > 5 ? trace_start - 5 : 1))
               sed -n "${info_start},$((trace_start - 1))p" "$msg_file" >> "$step_extract"
               echo "--- (stack trace starts here) ---" >> "$step_extract"
-              tail -n +"$trace_start" "$msg_file" | head -200 >> "$step_extract"
+              # Not `tail | head -200`: head leaves after 200 lines, and with
+              # enough output left tail then fails on the broken pipe, which
+              # ends this step.
+              sed -n "${trace_start},$((trace_start + 199))p" "$msg_file" >> "$step_extract"
             else
               tail -200 "$msg_file" >> "$step_extract"
             fi
