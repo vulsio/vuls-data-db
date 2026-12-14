@@ -217,7 +217,8 @@ jobs:
           # `##[error]` in it (an earlier one may be a step that was allowed
           # to fail). Its first `##[error]` decides: an error the step wrote
           # itself (`::error::...`) says what went wrong; for the runner's
-          # exit code, the error is read from the output before it. The Go
+          # exit code, the error is read from the output before it, or is
+          # the one a group just closed held. The Go
           # programs of these workflows print every message of an error chain
           # with its stack frame after it (a function line, then its file on
           # a line indented by a tab), so the messages are the lines left
@@ -252,7 +253,7 @@ jobs:
               -e 's/\x1b//g' \
               -e 's/[\x00-\x08\x0b-\x1f\x7f]//g' \
               "$1" | awk -v head=8 -v tail=3 '
-                function reset() { c = 0; held = 0; slog = ""; done = 0 }
+                function reset() { c = 0; held = 0; slog = ""; done = 0; own = "" }
                 function push(s) { c++; if (c <= head) h[c] = s; else t[(c - head - 1) % tail] = s }
                 function keep() { if (held) push(line); held = 0 }
                 function chain(   s, i, from) {
@@ -269,19 +270,29 @@ jobs:
                 }
                 BEGIN { reset() }
                 { sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+Z ?/, "") }
-                /^##\[(end)?group\]/ { reset(); ingroup = ($0 ~ /^##\[group\]/); next }
+                /^##\[(end)?group\]/ {
+                  ingroup = ($0 ~ /^##\[group\]/)
+                  carry = ingroup ? "" : own
+                  reset()
+                  next
+                }
                 /^##\[error\]/ {
                   if (done) next
                   keep()
                   err = substr($0, 10)
-                  found = (err ~ /^Process completed with exit code [0-9]+\.$/) ? chain() : err
+                  if (err ~ /^Process completed with exit code [0-9]+\.$/) {
+                    found = chain()
+                    if (found == "") found = carry
+                  } else {
+                    found = own = err
+                  }
                   done = 1
                   next
                 }
                 ingroup || done   { next }
                 /^##\[/           { next }
                 /^[0-9][0-9][0-9][0-9]\/[0-9][0-9]\/[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] (DEBUG|INFO|WARN|ERROR)([+-][0-9]+)? / {
-                  reset(); slog = ($0 ~ / ERROR([+-][0-9]+)? /) ? $0 : ""; next
+                  reset(); slog = ($3 ~ /^ERROR([+-][0-9]+)?$/) ? $0 : ""; next
                 }
                 /^\t[^ \t]+:[0-9]+( \+0x[0-9a-f]+)?$/ { held = 0; next }
                 { keep() }
@@ -306,19 +317,24 @@ jobs:
           }
 
           # The failed jobs as ID, log URL and name, so that two jobs of one
-          # name each get their own log. A step has at most 10 error
-          # annotations: past nine failed jobs, the tenth names the rest.
+          # name each get their own log. The fields are separated by 0x1f,
+          # which, unlike a tab, `read` does not run together when the URL
+          # is empty, and the name is taken as it is (a line break in it
+          # becomes a space). A step has at most 10 error annotations: past
+          # nine failed jobs, the tenth names the rest.
           failed_records=$(jq -r '.jobs[] | select(.conclusion == "failure")
-            | [(.databaseId | tostring), (.url // ""), .name] | @tsv' <<< "$run_json") || failed_records=""
+            | [(.databaseId | tostring), (.url // ""), (.name | gsub("[\r\n]"; " "))]
+            | join("\u001f")' <<< "$run_json") || failed_records=""
+          n_records=$(jq '[.jobs[] | select(.conclusion == "failure")] | length' <<< "$run_json") || n_records=0
           max_annotations=10
           n_annotated=0
-          while IFS=$'\t' read -r job_id job_url job_name; do
+          while IFS=$'\x1f' read -r job_id job_url job_name; do
             [[ -n "$job_id" ]] || continue
             n_annotated=$((n_annotated + 1))
-            if ((n_annotated == max_annotations && n_failed > max_annotations)); then
-              rest=$(tail -n +"$n_annotated" <<< "$failed_records" | cut -f 3-) || rest=""
+            if ((n_annotated == max_annotations && n_records > max_annotations)); then
+              rest=$(tail -n +"$n_annotated" <<< "$failed_records" | cut -d $'\x1f' -f 3-) || rest=""
               printf '::error title=%s::%s\n' \
-                "$(escape_property "$((n_failed - max_annotations + 1)) more failed jobs")" \
+                "$(escape_property "$((n_records - max_annotations + 1)) more failed jobs")" \
                 "$(escape_data "${rest:0:3000}"$'\n'"See the job summary of ${wf_name}: ${url}")"
               break
             fi
