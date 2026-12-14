@@ -197,6 +197,10 @@ jobs:
       branch: main
       raw: ${{ fromJSON(inputs.source).fetch != 'none' }}
       reads: ${{ fromJSON(inputs.source).reads }}
+    # The guard after the extract moves the source in the branch's DB lock;
+    # see guard-extracted.yml.
+    secrets:
+      LOCK_DEPLOY_KEY: ${{ secrets.LOCK_DEPLOY_KEY }}
 
   extract-redhat:
     name: Extract@main
@@ -210,6 +214,10 @@ jobs:
       target: ${{ fromJSON(inputs.source).name }}
       branch: main
       reads: ${{ fromJSON(inputs.source).reads }}
+    # The guard after the extract moves the source in the branch's DB lock;
+    # see guard-extracted.yml.
+    secrets:
+      LOCK_DEPLOY_KEY: ${{ secrets.LOCK_DEPLOY_KEY }}
 
   # Both branches live in the one vuls-data-extracted tag, and each extract
   # force-pushes the whole tag, so the two must not overlap.
@@ -226,6 +234,10 @@ jobs:
       branch: nightly
       raw: ${{ fromJSON(inputs.source).fetch != 'none' }}
       reads: ${{ fromJSON(inputs.source).reads }}
+    # The guard after the extract moves the source in the branch's DB lock;
+    # see guard-extracted.yml.
+    secrets:
+      LOCK_DEPLOY_KEY: ${{ secrets.LOCK_DEPLOY_KEY }}
 
   extract-redhat-nightly:
     name: Extract@nightly
@@ -239,6 +251,10 @@ jobs:
       target: ${{ fromJSON(inputs.source).name }}
       branch: nightly
       reads: ${{ fromJSON(inputs.source).reads }}
+    # The guard after the extract moves the source in the branch's DB lock;
+    # see guard-extracted.yml.
+    secrets:
+      LOCK_DEPLOY_KEY: ${{ secrets.LOCK_DEPLOY_KEY }}
 
   # The extracts read the raw repository from their own copy, so archiving it
   # need not wait for them.

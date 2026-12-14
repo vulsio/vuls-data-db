@@ -130,7 +130,7 @@ jobs:
       packages: write
     with:
       source: ${{ toJSON(matrix.source) }}
-    # The dedicated fetchers' API keys.
+    # The dedicated fetchers' API keys, and the guards' lock deploy key.
     secrets: inherit
 
   action-run-summary:
