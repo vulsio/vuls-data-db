@@ -150,6 +150,7 @@ jobs:
                   { printf "%s\t%s\t%s\n", job, current_step, $0 }
                 ' "$job_log" >> "$log_file"
               else
+                rm -f "$job_log"
                 echo "::warning::Failed to fetch logs for job ${job_name} (${job_id})"
               fi
             done <<< "$failed_jobs"
@@ -202,32 +203,40 @@ jobs:
           # Annotations: one per failed job, with the error it printed
           ######################################################################
           # The summary page of a run lists the annotations at the top, above
-          # the job summaries, of which this report is the last. A failed
-          # job's own annotation is the runner's "Process completed with exit
-          # code N.", so each failed job gets one here, titled with its name,
-          # that says why. They are written before the job summaries below,
-          # so that they do not depend on those.
+          # the job summaries, and this report's summary comes after those of
+          # the jobs it reports on. A failed job's own annotation is the
+          # runner's "Process completed with exit code N.", so each failed
+          # job gets one here, titled with its name, that says why. They are
+          # written before the job summaries below, so that they do not
+          # depend on those.
           #
-          # What is read is the output of the step that failed: the lines
-          # after the last group (a step's command is logged in a group, its
-          # output after it) before the job's first `##[error]`. An error a
-          # step wrote itself (`::error::...`) says what went wrong. When the
-          # error is the runner's exit code, the error is read from the
-          # output: the Go programs of these workflows print every message of
-          # an error chain with its stack frame after it (a function line,
-          # then its file on a line indented by a tab), so the messages are
-          # the lines left once the frames are taken out, after the last line
-          # logged through slog (`2026/12/09 19:39:08 INFO ...`). An error
-          # printed on one line comes out of the same reading.
+          # What is read is the raw log of the job. A step's command is
+          # logged in a group and its output after it, so the log is read in
+          # stretches from one group to the next, and the one that says why
+          # the job failed is taken to be the last stretch with an
+          # `##[error]` in it (an earlier one may be a step that was allowed
+          # to fail). Its first `##[error]` decides: an error the step wrote
+          # itself (`::error::...`) says what went wrong; for the runner's
+          # exit code, the error is read from the output before it. The Go
+          # programs of these workflows print every message of an error chain
+          # with its stack frame after it (a function line, then its file on
+          # a line indented by a tab), so the messages are the lines left
+          # once the frames are taken out, after the last line logged through
+          # slog (`2026/12/09 19:39:08 INFO ...`), or that line when it is an
+          # ERROR and nothing follows it. An error printed on one line comes
+          # out of the same reading.
           #
-          # At most 12 messages are shown, and a message over 300 characters
-          # keeps its first 180 and its last 115, where the refused value
-          # tends to be (`unexpected channel. expected: [...], actual: "..."`);
-          # in the usual text that stays under the 4096 UTF-16 code units the
-          # runner cuts the message of an annotation at. The cut is made in
-          # bash under C.UTF-8, by characters (mawk counts bytes), with `read`
-          # in the C locale (bash 5.2 drops a last line that ends in a broken
-          # character).
+          # Of more than eleven messages the first eight are shown, where the
+          # cause of a chain is, and the last three, where a tool's last word
+          # is. A message over 300 characters keeps its first 180 and its last
+          # 115, where the refused value tends to be (`unexpected channel.
+          # expected: [...], actual: "..."`); in the usual text that stays
+          # under the 4096 UTF-16 code units the runner cuts the message of an
+          # annotation at. The cut is made in bash under C.UTF-8, by
+          # characters (mawk counts bytes), with `read` in the C locale (bash
+          # 5.2 drops a last line that ends in a broken character). Control
+          # characters are taken out byte by byte; the 8-bit CSI (0x9b) is
+          # not, being a continuation byte of UTF-8 as well.
           shorten() {
             local LC_ALL=C.UTF-8 line
             while LC_ALL=C IFS= read -r line; do
@@ -240,29 +249,45 @@ jobs:
           failure_message() { # <raw job log>
             LC_ALL=C sed \
               -e 's/\x1b\[[0-9:;<=>?]*[ -/]*[@-~]//g' \
-              -e 's/\x9b[0-9:;<=>?]*[ -/]*[@-~]//g' \
               -e 's/\x1b//g' \
               -e 's/[\x00-\x08\x0b-\x1f\x7f]//g' \
-              "$1" | awk '
-                function keep() { if (held) { out[++n] = line }; held = 0 }
-                found             { next }
+              "$1" | awk -v head=8 -v tail=3 '
+                function reset() { c = 0; held = 0; slog = ""; done = 0 }
+                function push(s) { c++; if (c <= head) h[c] = s; else t[(c - head - 1) % tail] = s }
+                function keep() { if (held) push(line); held = 0 }
+                function chain(   s, i, from) {
+                  if (c == 0) return slog
+                  s = h[1]
+                  for (i = 2; i <= c && i <= head; i++) s = s "\n" h[i]
+                  from = head + 1
+                  if (c - head > tail) {
+                    s = s "\n... (" c - head - tail " more lines; see the log of the job)"
+                    from = c - tail + 1
+                  }
+                  for (i = from; i <= c; i++) s = s "\n" t[(i - head - 1) % tail]
+                  return s
+                }
+                BEGIN { reset() }
                 { sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+Z ?/, "") }
-                /^##\[group\]/    { n = 0; held = 0; ingroup = 1; next }
-                /^##\[endgroup\]/ { n = 0; held = 0; ingroup = 0; next }
-                ingroup           { next }
-                /^##\[error\]/    { err = substr($0, 10); found = 1; next }
+                /^##\[(end)?group\]/ { reset(); ingroup = ($0 ~ /^##\[group\]/); next }
+                /^##\[error\]/ {
+                  if (done) next
+                  keep()
+                  err = substr($0, 10)
+                  found = (err ~ /^Process completed with exit code [0-9]+\.$/) ? chain() : err
+                  done = 1
+                  next
+                }
+                ingroup || done   { next }
                 /^##\[/           { next }
-                /^[0-9][0-9][0-9][0-9]\/[0-9][0-9]\/[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] (DEBUG|INFO|WARN|ERROR)([+-][0-9]+)? / { n = 0; held = 0; next }
+                /^[0-9][0-9][0-9][0-9]\/[0-9][0-9]\/[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9] (DEBUG|INFO|WARN|ERROR)([+-][0-9]+)? / {
+                  reset(); slog = ($0 ~ / ERROR([+-][0-9]+)? /) ? $0 : ""; next
+                }
                 /^\t[^ \t]+:[0-9]+( \+0x[0-9a-f]+)?$/ { held = 0; next }
                 { keep() }
                 /^[ \t]*$/ || /^goroutine [0-9]+ \[/ { next }
                 { line = $0; held = 1 }
-                END {
-                  if (!found) exit
-                  if (err !~ /^Process completed with exit code [0-9]+\.$/) { print err; exit }
-                  keep()
-                  for (i = 1; i <= n && i <= 12; i++) print out[i]
-                }
+                END { if (found != "") print found }
               ' | shorten
           }
           # A workflow command is one line, so `%`, CR and LF are escaped, and
@@ -280,26 +305,27 @@ jobs:
             printf '%s' "${s//,/%2C}"
           }
 
-          # A step has at most 10 error annotations: past nine failed jobs,
-          # the tenth names the rest.
+          # The failed jobs as ID, log URL and name, so that two jobs of one
+          # name each get their own log. A step has at most 10 error
+          # annotations: past nine failed jobs, the tenth names the rest.
+          failed_records=$(jq -r '.jobs[] | select(.conclusion == "failure")
+            | [(.databaseId | tostring), (.url // ""), .name] | @tsv' <<< "$run_json") || failed_records=""
           max_annotations=10
           n_annotated=0
-          while IFS= read -r job_name; do
-            [[ -n "$job_name" ]] || continue
+          while IFS=$'\t' read -r job_id job_url job_name; do
+            [[ -n "$job_id" ]] || continue
             n_annotated=$((n_annotated + 1))
             if ((n_annotated == max_annotations && n_failed > max_annotations)); then
-              rest=$(tail -n +"$n_annotated" <<< "$failed_jobs")
+              rest=$(tail -n +"$n_annotated" <<< "$failed_records" | cut -f 3-) || rest=""
               printf '::error title=%s::%s\n' \
                 "$(escape_property "$((n_failed - max_annotations + 1)) more failed jobs")" \
                 "$(escape_data "${rest:0:3000}"$'\n'"See the job summary of ${wf_name}: ${url}")"
               break
             fi
 
-            job_id=$(jq -r --arg name "$job_name" \
-              'first(.jobs[] | select(.name == $name) | .databaseId) // empty' <<< "$run_json") || job_id=""
-            raw="${raw_dir}/${job_id:-none}.log"
-            if [[ -n "$job_id" && ! -s "$raw" ]]; then
-              gh api --allow-escape-sequences "repos/${GH_REPO}/actions/jobs/${job_id}/logs" > "$raw" 2> /dev/null || :
+            raw="${raw_dir}/${job_id}.log"
+            if [[ ! -s "$raw" ]]; then
+              gh api --allow-escape-sequences "repos/${GH_REPO}/actions/jobs/${job_id}/logs" > "$raw" 2> /dev/null || rm -f "$raw"
             fi
             message=""
             if [[ -s "$raw" ]]; then
@@ -308,8 +334,8 @@ jobs:
             : "${message:=no error message was found in the log of this job}"
             printf '::error title=%s::%s\n' \
               "$(escape_property "$job_name")" \
-              "$(escape_data "${message}"$'\n'"${JOB_URL["$job_name"]:-$url}")"
-          done <<< "$failed_jobs"
+              "$(escape_data "${message}"$'\n'"${job_url:-$url}")"
+          done <<< "$failed_records"
 
           rm -rf "$raw_dir"
 
@@ -335,16 +361,19 @@ jobs:
               | { grep -vE '[0-9]+% *\|[█▓▒░ ]*\||^\s*$|^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z\s*$' || true; } > "$msg_file"
 
             # --- echo captured log to Actions console output ---
-            # The runner takes a workflow command anywhere in a line, the
-            # legacy `##[error]` form included, so a failed job's log read
-            # back here would make its errors annotations of this job as
-            # well. Commands are stopped while the log is printed.
-            echo "::group::Captured log for ${job_name}"
-            stop_token="$(openssl rand -hex 16)"
-            echo "::stop-commands::${stop_token}"
-            cat "$msg_file"
-            echo "::${stop_token}::"
-            echo "::endgroup::"
+            # The runner takes the legacy `##[...]` form of a workflow command
+            # anywhere in a line, so a failed job's log printed back here
+            # would make its errors annotations of this job as well. Commands
+            # are stopped while the log is printed, and without a token to
+            # stop them with, it is not printed. The token goes on a line of
+            # its own even after a last line without a newline.
+            if stop_token="$(openssl rand -hex 16)" && [[ -n "$stop_token" ]]; then
+              echo "::group::Captured log for $(escape_data "${job_name}")"
+              echo "::stop-commands::${stop_token}"
+              cat "$msg_file" || :
+              printf '\n::%s::\n' "$stop_token"
+              echo "::endgroup::"
+            fi
 
             error_lines_file=$(mktemp)
             grep -n -iE \
