@@ -223,11 +223,16 @@ jobs:
             if [[ -d "${dir}/raw" ]]; then
               to="${dir}/raw"
             fi
-            find "${top}" -mindepth 1 -maxdepth 1 -print0 | while IFS= read -r -d '' p; do
+            # Plain files rather than a pipeline: the step runs without
+            # pipefail, so a scan that failed would go unnoticed, and the rm
+            # below would drop what it did not list.
+            find "${top}" -mindepth 1 -maxdepth 1 -print0 > "${RUNNER_TEMP}/set-aside"
+            while IFS= read -r -d '' p; do
               if [[ ! -e "${to}/${p##*/}" ]]; then
                 printf '%s\0' "${p}"
               fi
-            done | xargs -0 -r mv -t "${to}" --
+            done < "${RUNNER_TEMP}/set-aside" > "${RUNNER_TEMP}/set-aside-moves"
+            xargs -0 -r mv -t "${to}" -- < "${RUNNER_TEMP}/set-aside-moves"
             rm -rf "${top}"
           fi
 
