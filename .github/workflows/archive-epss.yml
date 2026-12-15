@@ -49,13 +49,15 @@ jobs:
           # archive keeps the year where it was here. Years on both sides of
           # raw/, which a fetch with an older revision of its workflow could
           # leave, stop this before anything is pushed: the loop below would
-          # archive only those under raw/.
+          # archive only those under raw/. What is not data, a README.md or a
+          # .claude/, stays at the top, as the fetch workflow keeps it there,
+          # and is no year.
           root=""
           if [[ -d raw ]]; then
             root="raw/"
             for p in *; do
-              if [[ ${p} != raw ]]; then
-                echo "::error::unexpected ${p} beside raw/ in vuls-data-raw-epss. expected: nothing"
+              if [[ ${p} != raw && ${p} != README.md ]]; then
+                echo "::error::unexpected ${p} beside raw/ in vuls-data-raw-epss. expected: README.md or nothing"
                 exit 1
               fi
             done
@@ -64,6 +66,9 @@ jobs:
           tags=()
           for p in ${root}*; do
             y=${p#"${root}"}
+            if [[ -z ${root} && ${y} == README.md ]]; then
+              continue
+            fi
             if [[ ! ${y} =~ ^[0-9]{4}$ ]]; then
               echo "::error::unexpected ${p} in vuls-data-raw-epss. expected: a year"
               exit 1
@@ -102,6 +107,13 @@ jobs:
 
           mkdir -p vuls-data-raw-epss/${root}
           mv ${root}$(date "+%Y") vuls-data-raw-epss/${root}
+          # What is not data, a README.md or a .claude/, goes on in the latest
+          # tag with this year.
+          for p in README.md .claude; do
+            if [[ -e ${p} ]]; then
+              mv ${p} vuls-data-raw-epss/
+            fi
+          done
 
           git -C vuls-data-raw-epss init .
 
@@ -111,7 +123,7 @@ jobs:
             git -C vuls-data-raw-epss remote add origin ghcr.io/${{ github.repository }}:vuls-data-raw-epss
           fi
 
-          git -C vuls-data-raw-epss add ${root}$(date "+%Y")
+          git -C vuls-data-raw-epss add .
           git -C vuls-data-raw-epss commit -m "update" -m "GitHub Actions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ job.check_run_id }}"
           
           vuls-data-update dotgit compress vuls-data-raw-epss
