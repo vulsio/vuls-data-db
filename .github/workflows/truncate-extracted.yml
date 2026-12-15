@@ -25,6 +25,7 @@ jobs:
           - cargo-ghsa
           - cisa-kev
           - cisco-json
+          - debian-security-tracker-api
           - debian-security-tracker-salsa
           - eol
           - enisa-euvd-list
@@ -38,6 +39,7 @@ jobs:
           - fortinet-csaf
           - fortinet-cvrf
           - freebsd
+          - freexian-elts-tracker-api
           - jvn-feed-detail
           - jvn-feed-rss
           - microsoft-bulletin

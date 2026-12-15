@@ -45,7 +45,7 @@ on:
           # - conan-glsa
           # - debian-osv
           # - debian-oval
-          # - debian-security-tracker-api
+          - debian-security-tracker-api
           - debian-security-tracker-salsa
           - enisa-euvd-list
           - enisa-kev
@@ -62,6 +62,7 @@ on:
           - fortinet-csaf
           - fortinet-cvrf
           - freebsd
+          - freexian-elts-tracker-api
           # - gentoo
           # - ghactions-osv
           # - git-osv

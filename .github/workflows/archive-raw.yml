@@ -69,6 +69,7 @@ jobs:
           - "fortinet-csaf"
           - "fortinet-cvrf"
           - "freebsd"
+          - "freexian-elts-tracker-api"
           - "gentoo"
           - "ghactions-osv"
           - "git-osv"

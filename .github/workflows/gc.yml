@@ -42,6 +42,7 @@ on:
           - vuls-data-extracted-cargo-ghsa
           - vuls-data-extracted-cisa-kev
           - vuls-data-extracted-cisco-json
+          - vuls-data-extracted-debian-security-tracker-api
           - vuls-data-extracted-debian-security-tracker-salsa
           - vuls-data-extracted-eol
           - vuls-data-extracted-enisa-euvd-list
@@ -51,6 +52,7 @@ on:
           - vuls-data-extracted-fortinet-csaf
           - vuls-data-extracted-fortinet-cvrf
           - vuls-data-extracted-freebsd
+          - vuls-data-extracted-freexian-elts-tracker-api
           - vuls-data-extracted-jvn-feed-detail
           - vuls-data-extracted-jvn-feed-rss
           - vuls-data-extracted-microsoft-bulletin
@@ -139,6 +141,7 @@ on:
           - vuls-data-raw-fortinet-csaf
           - vuls-data-raw-fortinet-cvrf
           - vuls-data-raw-freebsd
+          - vuls-data-raw-freexian-elts-tracker-api
           - vuls-data-raw-gentoo
           - vuls-data-raw-ghactions-osv
           - vuls-data-raw-git-osv
