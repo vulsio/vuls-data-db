@@ -190,11 +190,49 @@ jobs:
     secrets:
       VULNCHECK_API_KEY: ${{ secrets.VULNCHECK_API_KEY }}
 
+  # The sources that run in this one's pipeline ("in" in sources.json), fetched
+  # the same way as this one and before its extract, which reads them.
+  fetch-with:
+    name: Fetch ${{ matrix.name }}
+    if: ${{ fromJSON(inputs.source).with[0] && fromJSON(inputs.source).fetch == 'main' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.source).with }}
+    uses: ./.github/workflows/fetch-main.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      target: ${{ matrix.name }}
+
+  # After the CVE fetch, not alongside it: the API key's queue (see
+  # fetch-nvd-api.yml) runs them one at a time in either order, and CVEs
+  # fetched after their CPE Match can name match criteria it lacks. It runs
+  # after a failed CVE fetch too: the CPE Match that an earlier run failed to
+  # refresh would otherwise stay behind the CVEs until both fetches pass.
+  fetch-nvd-api-with:
+    name: Fetch ${{ matrix.name }}
+    needs: [fetch-nvd-api]
+    if: ${{ !cancelled() && fromJSON(inputs.source).with[0] && fromJSON(inputs.source).fetch == 'nvd-api' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.source).with }}
+    uses: ./.github/workflows/fetch-nvd-api.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      target: ${{ matrix.name }}
+    secrets:
+      NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
   # A failed fetch leaves the raw repository as it was, and that is still worth
   # extracting: an extractor fix should not wait for upstream to recover.
   extract:
     name: Extract@main
-    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-anolis-oval, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck]
+    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-anolis-oval, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck, fetch-with, fetch-nvd-api-with]
     if: ${{ !cancelled() && fromJSON(inputs.source).main && !fromJSON(inputs.source).rhel }}
     uses: ./.github/workflows/extract-main.yml
     permissions:
@@ -212,7 +250,7 @@ jobs:
 
   extract-redhat:
     name: Extract@main
-    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-anolis-oval, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck]
+    needs: [fetch, fetch-alma-errata, fetch-amazon, fetch-anolis-oval, fetch-cisco-cvrf-or-csaf, fetch-cisco-json, fetch-enisa-euvd-list, fetch-epss, fetch-fedora-api, fetch-fortinet-csaf, fetch-fortinet-cvrf, fetch-microsoft-servicing, fetch-msuc, fetch-nuclei-api, fetch-nvd-api, fetch-paloalto-json-or-csaf, fetch-redhat-package-manifest, fetch-variot, fetch-vulncheck, fetch-with, fetch-nvd-api-with]
     if: ${{ !cancelled() && fromJSON(inputs.source).main && fromJSON(inputs.source).rhel }}
     uses: ./.github/workflows/extract-redhat.yml
     permissions:
@@ -276,6 +314,22 @@ jobs:
       packages: write
     with:
       tag: vuls-data-raw-${{ fromJSON(inputs.source).name }}
+      threshold-mb: 1024
+
+  archive-with:
+    name: Archive ${{ matrix.name }}
+    needs: [fetch-with, fetch-nvd-api-with]
+    if: ${{ !cancelled() && fromJSON(inputs.source).with_archive[0] }}
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.source).with_archive }}
+    uses: ./.github/workflows/archive.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tag: vuls-data-raw-${{ matrix.name }}
       threshold-mb: 1024
 
   truncate:

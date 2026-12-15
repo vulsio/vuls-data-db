@@ -11,18 +11,24 @@ run-name: "Pipelines (${{ github.event.schedule || inputs.sources }})"
 # vuls-data-extracted-<name>:
 #   name     the source
 #   every    its tier, i.e. which cron below runs it; absent when nothing
-#            about the source runs any more
+#            about the source runs any more, or when it has "in"
 #   fetch    absent: fetch-main.yml; "<kind>": fetch-<kind>.yml, run by the
 #            fetch-<kind> job in source-pipeline.yml; "frozen": the raw
 #            repository is kept as it is; "none": there is no raw repository
 #   extract  the vuls-data-update branches to extract with; "frozen": the
 #            extracted repository is kept as it is; absent: there is none
 #   reads    other raw sources the extractor takes after the source's own, as
-#            they stand when it starts; their pipelines are not waited for
+#            they stand when it starts; their pipelines are not waited for,
+#            except a source that runs in this one's ("in" below)
 #   rhel     true: also derive vuls-data-extracted-<name>-rhel, see
 #            extract-redhat.yml; "frozen": that repository is kept as it is
 #   archive  false: not archived by size; epss is split by year in
 #            archive-epss.yml instead
+#   in       the source whose pipeline fetches and archives this one, before
+#            that source's extract, which reads it: an NVD CVE extract must
+#            not read a CPE Match older than its CVEs. The two are fetched
+#            the same way (fetch-main.yml or fetch-nvd-api.yml); naming this
+#            source runs that pipeline
 # Backup All and Restore All take every repository listed, frozen or not.
 
 on:
@@ -87,7 +93,16 @@ jobs:
             def fetched: (.fetch // "main") | IN("frozen", "none") | not;
             def active: fetched or (.extract | type) == "array" or .rhel == true;
 
-            map(select(active and (.every | IN($tiers[]) | not)) | .name) as $stranded
+            INDEX(.name) as $by
+            | map(select(.in) | select(
+                .every != null
+                or ($by[.in] | . == null or .in != null or (.every | IN($tiers[]) | not))
+                or (.fetch // "main") != ($by[.in].fetch // "main")
+                or ((.fetch // "main") | IN("main", "nvd-api") | not)
+              ) | .name) as $misplaced
+            | if $misplaced != [] then error("\"in\" must name a source with a tier, fetched the same way, by fetch-main.yml or fetch-nvd-api.yml, and the source must have no tier: \($misplaced | join(", "))") else . end
+
+            | map(select(active and .in == null and (.every | IN($tiers[]) | not)) | .name) as $stranded
             | if $stranded != [] then error("no cron runs \($stranded | join(", "))") else . end
 
             | (if $schedule != "" then [$tiers[$schedule] // error("no tier runs on \"\($schedule)\"")]
@@ -95,14 +110,18 @@ jobs:
             | ($words - map(.name, .every)) as $unknown
             | if $unknown != [] then error("neither a source nor a tier in sources.json: \($unknown | join(", "))") else . end
 
-            | map(select(active and ([.name, .every] | any(IN($words[])))) | {
+            | . as $all
+            | map(select(active and .in == null) | .name as $name | [$all[] | select(.in == $name)] as $with
+                | select([.name, .every, $with[].name] | any(IN($words[]))) | {
                 name,
                 fetch: (.fetch // "main"),
                 main: ([.extract[]?] | index("main") != null),
                 nightly: ([.extract[]?] | index("nightly") != null),
                 reads: (.reads // [] | join(" ")),
                 rhel: (.rhel == true),
-                archive: (fetched and .archive != false)
+                archive: (fetched and .archive != false),
+                with: [$with[].name],
+                with_archive: [$with[] | select(.archive != false) | .name]
               })
           ' .github/workflows/sources.json)
 
