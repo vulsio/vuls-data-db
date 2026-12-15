@@ -168,11 +168,16 @@ jobs:
               continue
             fi
 
+            # The two lines below go to the log only. Extract All runs this
+            # job once for every source, and a line in the job summary from
+            # each of them (for most, "already at") buries the sources that
+            # failed. The summary still gets the rows above that are out of
+            # the ordinary (held, not a dotgit).
             if [ "${base}" = "${HEAD_COMMIT}" ]; then
-              echo "${file}: ${NAME} is already at ${HEAD_COMMIT}" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "${file}: ${NAME} is already at ${HEAD_COMMIT}"
               continue
             fi
-            echo "${file}: ${NAME} ${base} -> ${HEAD_COMMIT} (diff: ${diff})" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "${file}: ${NAME} ${base} -> ${HEAD_COMMIT} (diff: ${diff})"
             # The repository goes with the plan (the branch is this run's):
             # the guard and the lock job stop if the row names another by
             # then.
