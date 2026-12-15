@@ -66,20 +66,33 @@ jobs:
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-raw-redhat-oval-v2
         run: vuls-data-update dotgit pull --dir . --checkout main --restore ghcr.io/${{ github.repository }}:vuls-data-raw-redhat-oval-v2
 
+      # The data of a raw repository is under raw/ once it has been fetched
+      # since the fetcher started writing what the extractor reads there
+      # (MaineK00n/vuls-data-update#1174), and at its top before. The extract
+      # reads raw/ when there is one, so the streams are removed from, and the
+      # repository-to-cpe data replaced in, whichever it reads.
       - name: Remove unnecessary streams
         run: |
-          rm -rf ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-oval-v2/5
-          find ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-oval-v2/6 -mindepth 1 -maxdepth 1 ! -name 'rhel-6-including-unpatched' ! -name 'rhel-6-extras-including-unpatched' ! -name 'rhel-6-supplementary' ! -name 'rhel-6-els' | xargs rm -rf
-          find ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-oval-v2/7 -mindepth 1 -maxdepth 1 ! -name 'rhel-7-including-unpatched' ! -name 'rhel-7-extras-including-unpatched' ! -name 'rhel-7-supplementary' | xargs rm -rf
-          find ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-oval-v2/8 -mindepth 1 -maxdepth 1 ! -name 'rhel-8-including-unpatched' | xargs rm -rf
-          find ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-oval-v2/9 -mindepth 1 -maxdepth 1 ! -name 'rhel-9-including-unpatched' | xargs rm -rf
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-oval-v2"
+          if [[ -d "${dir}/raw" ]]; then
+            dir="${dir}/raw"
+          fi
+          rm -rf "${dir}/5"
+          find "${dir}/6" -mindepth 1 -maxdepth 1 ! -name 'rhel-6-including-unpatched' ! -name 'rhel-6-extras-including-unpatched' ! -name 'rhel-6-supplementary' ! -name 'rhel-6-els' | xargs rm -rf
+          find "${dir}/7" -mindepth 1 -maxdepth 1 ! -name 'rhel-7-including-unpatched' ! -name 'rhel-7-extras-including-unpatched' ! -name 'rhel-7-supplementary' | xargs rm -rf
+          find "${dir}/8" -mindepth 1 -maxdepth 1 ! -name 'rhel-8-including-unpatched' | xargs rm -rf
+          find "${dir}/9" -mindepth 1 -maxdepth 1 ! -name 'rhel-9-including-unpatched' | xargs rm -rf
 
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-raw-redhat-repository-to-cpe
         run: vuls-data-update dotgit pull --dir . --checkout main --restore ghcr.io/${{ github.repository }}:vuls-data-raw-redhat-repository-to-cpe
 
       - name: Replace empty repository-to-cpe data
         run: |
-          echo "{}" > ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-repository-to-cpe/repository-to-cpe.json
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-repository-to-cpe"
+          if [[ -d "${dir}/raw" ]]; then
+            dir="${dir}/raw"
+          fi
+          echo "{}" > "${dir}/repository-to-cpe.json"
 
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-extracted-redhat-oval-v2-rhel
         run: vuls-data-update dotgit pull --dir . --checkout ${{ inputs.branch }} ghcr.io/${{ github.repository }}:vuls-data-extracted-redhat-oval-v2-rhel

@@ -69,9 +69,18 @@ jobs:
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-raw-redhat-repository-to-cpe
         run: vuls-data-update dotgit pull --dir . --checkout main --restore ghcr.io/${{ github.repository }}:vuls-data-raw-redhat-repository-to-cpe
 
+      # The data of a raw repository is under raw/ once it has been fetched
+      # since the fetcher started writing what the extractor reads there
+      # (MaineK00n/vuls-data-update#1174), and at its top before. The extract
+      # reads raw/ when there is one, so the data is replaced in whichever it
+      # reads.
       - name: Replace empty repository-to-cpe data
         run: |
-          echo "{}" > ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-repository-to-cpe/repository-to-cpe.json
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-redhat-repository-to-cpe"
+          if [[ -d "${dir}/raw" ]]; then
+            dir="${dir}/raw"
+          fi
+          echo "{}" > "${dir}/repository-to-cpe.json"
 
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-extracted-redhat-oval-v1-rhel
         run: vuls-data-update dotgit pull --dir . --checkout ${{ inputs.branch }} ghcr.io/${{ github.repository }}:vuls-data-extracted-redhat-oval-v1-rhel

@@ -194,10 +194,12 @@ jobs:
           fi
           while read -r release; do
             vuls-data-update dotgit pull --dir . --checkout "" "ghcr.io/${{ github.repository }}:fedora-data-${release}"
+            # every shard writes the same top-level raw/ once the fetcher writes
+            # there (MaineK00n/vuls-data-update#1174), so merge instead of mv
             if ls "ghcr.io/${{ github.repository }}/fedora-data-${release}/"* >/dev/null 2>&1; then
-              mv "ghcr.io/${{ github.repository }}/fedora-data-${release}/"* "ghcr.io/${{ github.repository }}/vuls-data-raw-fedora-api/"
+              cp -a "ghcr.io/${{ github.repository }}/fedora-data-${release}/"* "ghcr.io/${{ github.repository }}/vuls-data-raw-fedora-api/"
             fi
-            rmdir "ghcr.io/${{ github.repository }}/fedora-data-${release}"
+            rm -rf "ghcr.io/${{ github.repository }}/fedora-data-${release}"
           done <<< "${releases}"
 
       - name: Set Git remote

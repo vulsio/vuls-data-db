@@ -169,10 +169,32 @@ jobs:
             exit 1
           fi
 
+      # The fetcher writes what the extractor reads under raw/ since
+      # MaineK00n/vuls-data-update#1174, and the repository held it at its top
+      # before. On the first run that writes raw/, the index still holds the
+      # pre-fetch HEAD at the top, so the restores below would put what this
+      # run did not write back there, beside raw/, where the extractor does not
+      # read it. Read HEAD into the index under raw/ instead: what this run did
+      # not write then reads as deleted under raw/, and goes back there.
+      - name: Move the index under raw/
+        run: |
+          set -euo pipefail
+
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-fortinet-cvrf"
+          if [[ -d "${dir}/raw" ]] && git -C "${dir}" rev-parse --verify -q HEAD > /dev/null && [[ "$(git -C "${dir}" cat-file -t HEAD:raw 2> /dev/null || true)" != "tree" ]]; then
+            git -C "${dir}" read-tree --empty
+            git -C "${dir}" read-tree --prefix=raw/ HEAD
+          fi
+
       - name: Restore FG-IR-012-00[1-8]|FG-IR-013-001
         if: ${{ needs.check.outputs.do_fetch_all == 'true' }}
         run: |
-          git -C ghcr.io/${{ github.repository }}/vuls-data-raw-fortinet-cvrf restore 2012/FG-IR-012-001.json 2012/FG-IR-012-002.json 2012/FG-IR-012-003.json 2012/FG-IR-012-004.json 2012/FG-IR-012-005.json 2012/FG-IR-012-006.json 2012/FG-IR-012-007.json 2012/FG-IR-012-008.json 2013/FG-IR-013-001.json
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-fortinet-cvrf"
+          to=""
+          if [[ -d "${dir}/raw" ]]; then
+            to="raw/"
+          fi
+          git -C "${dir}" restore "${to}2012/FG-IR-012-001.json" "${to}2012/FG-IR-012-002.json" "${to}2012/FG-IR-012-003.json" "${to}2012/FG-IR-012-004.json" "${to}2012/FG-IR-012-005.json" "${to}2012/FG-IR-012-006.json" "${to}2012/FG-IR-012-007.json" "${to}2012/FG-IR-012-008.json" "${to}2013/FG-IR-013-001.json"
 
       - name: Restore all deleted files
         if: ${{ needs.check.outputs.do_fetch_all != 'true' }}

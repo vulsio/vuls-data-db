@@ -76,6 +76,23 @@ jobs:
             exit 1
           fi
 
+      # The fetcher writes what the extractor reads under raw/ since
+      # MaineK00n/vuls-data-update#1174, and the repository held it at its top
+      # before. On the first run that writes raw/, the index still holds the
+      # pre-fetch HEAD at the top, so the restore below would put what this run
+      # did not write back there, beside raw/, where the extractor does not
+      # read it. Read HEAD into the index under raw/ instead: what this run did
+      # not write then reads as deleted under raw/, and goes back there.
+      - name: Move the index under raw/
+        run: |
+          set -euo pipefail
+
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-enisa-euvd-list"
+          if [[ -d "${dir}/raw" ]] && git -C "${dir}" rev-parse --verify -q HEAD > /dev/null && [[ "$(git -C "${dir}" cat-file -t HEAD:raw 2> /dev/null || true)" != "tree" ]]; then
+            git -C "${dir}" read-tree --empty
+            git -C "${dir}" read-tree --prefix=raw/ HEAD
+          fi
+
       # Restore on every run. The list is paged by offset and paging takes
       # about two hours, so entries shift between pages while it runs and a
       # run misses some of them even with a single thread. This also keeps

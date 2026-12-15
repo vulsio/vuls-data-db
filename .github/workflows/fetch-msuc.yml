@@ -200,10 +200,12 @@ jobs:
           fi
           while read -r name; do
             vuls-data-update dotgit pull --dir . --checkout "" "ghcr.io/${{ github.repository }}:microsoft-msuc-data-${name}"
+            # every shard writes the same top-level raw/ once the fetcher writes
+            # there (MaineK00n/vuls-data-update#1174), so merge instead of mv
             if ls "ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}/"* >/dev/null 2>&1; then
-              mv "ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}/"* "ghcr.io/${{ github.repository }}/vuls-data-raw-microsoft-msuc/"
+              cp -a "ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}/"* "ghcr.io/${{ github.repository }}/vuls-data-raw-microsoft-msuc/"
             fi
-            rmdir "ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}"
+            rm -rf "ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}"
           done <<< "${names}"
 
       - name: Set Git remote

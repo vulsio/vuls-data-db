@@ -43,16 +43,30 @@ jobs:
         run: |
           cd ghcr.io/${{ github.repository }}/vuls-data-raw-epss/
 
+          # The years are under raw/ once the repository has been fetched since
+          # the fetcher started writing what the extractor reads there
+          # (MaineK00n/vuls-data-update#1174), and at its top before. An
+          # archive keeps the year where it was here.
+          root=""
+          if [[ -d raw ]]; then
+            root="raw/"
+          fi
+
           tags=()
-          for y in *; do
+          for p in ${root}*; do
+            y=${p#"${root}"}
+            if [[ ! ${y} =~ ^[0-9]{4}$ ]]; then
+              echo "::error::unexpected ${p} in vuls-data-raw-epss. expected: a year"
+              exit 1
+            fi
             if [[ ${y} == $(date "+%Y") ]]; then
               continue
             fi
 
-            mkdir vuls-data-raw-epss/
-            mv ${y} vuls-data-raw-epss
+            mkdir -p vuls-data-raw-epss/${root}
+            mv ${root}${y} vuls-data-raw-epss/${root}
             git -C vuls-data-raw-epss init .
-            git -C vuls-data-raw-epss add ${y}
+            git -C vuls-data-raw-epss add ${root}${y}
             git -C vuls-data-raw-epss commit -m "update" -m "GitHub Actions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ job.check_run_id }}"
 
             vuls-data-update dotgit compress vuls-data-raw-epss
@@ -70,8 +84,15 @@ jobs:
         run: |
           cd ghcr.io/${{ github.repository }}/vuls-data-raw-epss/
 
-          mkdir vuls-data-raw-epss/
-          mv $(date "+%Y") vuls-data-raw-epss
+          # As in Push archive, the year stays where it was here: under raw/
+          # once the fetcher writes there, at the top before.
+          root=""
+          if [[ -d raw ]]; then
+            root="raw/"
+          fi
+
+          mkdir -p vuls-data-raw-epss/${root}
+          mv ${root}$(date "+%Y") vuls-data-raw-epss/${root}
 
           git -C vuls-data-raw-epss init .
 
@@ -81,7 +102,7 @@ jobs:
             git -C vuls-data-raw-epss remote add origin ghcr.io/${{ github.repository }}:vuls-data-raw-epss
           fi
 
-          git -C vuls-data-raw-epss add $(date "+%Y")
+          git -C vuls-data-raw-epss add ${root}$(date "+%Y")
           git -C vuls-data-raw-epss commit -m "update" -m "GitHub Actions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/job/${{ job.check_run_id }}"
           
           vuls-data-update dotgit compress vuls-data-raw-epss
