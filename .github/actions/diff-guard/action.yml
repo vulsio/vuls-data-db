@@ -2,8 +2,9 @@ name: diff-guard
 description: |
   Compare a freshly built vuls.db against a baseline, pulled from a container
   registry or (baseline_db) already on disk. Runs `vuls diff detection` (against two vuls0 binaries: master HEAD
-  and a pinned older commit) and `vuls diff db`, emitting step summaries and
-  failing the job if any check exceeds its configured thresholds.
+  and a pinned older commit) and `vuls diff db`, and fails the job if any
+  check exceeds its configured thresholds. It writes to the job summary
+  only when a check did not pass.
 
   Thresholds are per change axis, each judged against its own threshold
   for every (target, data source) pair: `vuls diff db` judges the added,
@@ -56,8 +57,10 @@ description: |
     continue rather than aborting the job. A final aggregation step reads
     those outputs, prints a summary table, and fails the job if any check
     tripped its threshold. This guarantees that one failing check does not
-    hide the signals from the others — when triage is needed the step
-    summary always contains all three diffs.
+    hide the signals from the others — when a check fails, the job summary
+    holds all three diffs. The aggregate step is what writes it, so a job
+    that stops before that step (a failed install, a cancel) leaves them
+    in the log only.
 
     To make this guarantee robust, each diff step keeps `set +e` in
     effect for the *entire* step (rather than re-enabling `set -e` after
@@ -560,11 +563,14 @@ runs:
         # threshold and for an error alike, so a failed check's verdict is
         # read from its report: the `**Result**` line is written only once
         # the diff is computed.
+        fail_verdict() { # <report>
+          grep -q '^\*\*Result\*\*: \*\*FAIL\*\*' "$1" 2> /dev/null
+        }
         judged() { # <rc> <report>
           case "$1" in
             "")           return 1 ;;
             "0" | "skip") return 0 ;;
-            *)            grep -q '^\*\*Result\*\*: \*\*FAIL\*\*' "$2" 2> /dev/null ;;
+            *)            fail_verdict "$2" ;;
           esac
         }
         if judged "${RC_DETECTION_MASTER}" ./diff-detection-report.md \
@@ -576,18 +582,6 @@ runs:
         rc_master_disp="${RC_DETECTION_MASTER:-?}"
         rc_old_disp="${RC_DETECTION_OLD:-?}"
         rc_db_disp="${RC_DB:-?}"
-
-        {
-          echo ""
-          echo "---"
-          echo "## Diff guard summary"
-          echo ""
-          echo "| Check | rc | Status |"
-          echo "| --- | --- | --- |"
-          echo "| Diff detection (vuls0 master HEAD) | ${rc_master_disp} | ${label_master} |"
-          echo "| Diff detection (older pinned vuls0) | ${rc_old_disp} | ${label_old} |"
-          echo "| Diff vuls.db | ${rc_db_disp} | ${label_db} |"
-        } >> "$DIFF_GUARD_SUMMARY"
 
         # Map a non-zero recorded rc to the action's exit code:
         # numeric 1..255 → pass through, anything else (empty MISSING,
@@ -605,12 +599,13 @@ runs:
         # annotates the failed job with what this step prints before it
         # fails: the FAIL rows of the check's report under its table's
         # header, each line led by the check, or that the check reached
-        # no verdict.
+        # no verdict. A check without an rc (MISSING) is read from its
+        # report too: its step can stop after writing the report.
         fail_rows() { # <check> <rc> <report>
           case "$2" in
             "0" | "skip") ;;
             *)
-              if judged "$2" "$3"; then
+              if fail_verdict "$3"; then
                 awk -v rows_only=1 -v prefix="$1: " -f "${GITHUB_ACTION_PATH}/excerpt.awk" "$3" || :
               else
                 echo "$1: no verdict (see its step)"
@@ -619,11 +614,24 @@ runs:
           esac
         }
 
-        # The job summary gets this guard only when a check did not pass.
-        # See "Step-summary layout strategy".
+        # The job summary gets this guard only when a check did not pass
+        # (see "Step-summary layout strategy"): the parts the steps wrote,
+        # then this table. A failure to write it leaves the exit code and
+        # `completed` as they are.
         for rc in "${RC_DETECTION_MASTER}" "${RC_DETECTION_OLD}" "${RC_DB}"; do
           if [ "$rc" != "0" ] && [ "$rc" != "skip" ]; then
-            cat "$DIFF_GUARD_SUMMARY" >> "$GITHUB_STEP_SUMMARY" || :
+            {
+              cat "$DIFF_GUARD_SUMMARY"
+              echo ""
+              echo "---"
+              echo "## Diff guard summary"
+              echo ""
+              echo "| Check | rc | Status |"
+              echo "| --- | --- | --- |"
+              echo "| Diff detection (vuls0 master HEAD) | ${rc_master_disp} | ${label_master} |"
+              echo "| Diff detection (older pinned vuls0) | ${rc_old_disp} | ${label_old} |"
+              echo "| Diff vuls.db | ${rc_db_disp} | ${label_db} |"
+            } >> "$GITHUB_STEP_SUMMARY" || :
             {
               echo "diff guard failed: detection(master)=${rc_master_disp} detection(old)=${rc_old_disp} db=${rc_db_disp}"
               fail_rows "detection(master)" "${RC_DETECTION_MASTER}" ./diff-detection-report.md

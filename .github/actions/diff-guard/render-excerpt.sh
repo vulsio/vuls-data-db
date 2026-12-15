@@ -38,7 +38,7 @@ if [ ! -s "$report" ]; then
   exit 0
 fi
 
-excerpt=$(awk -f "${BASH_SOURCE[0]%/*}/excerpt.awk" "$report")
+excerpt=$(awk -f "$(dirname -- "${BASH_SOURCE[0]}")/excerpt.awk" "$report")
 if [ -n "$excerpt" ]; then
   printf '%s\n' "$excerpt"
 else
