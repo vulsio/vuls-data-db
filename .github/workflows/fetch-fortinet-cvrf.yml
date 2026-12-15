@@ -174,16 +174,36 @@ jobs:
       # before. On the first run that writes raw/, the index still holds the
       # pre-fetch HEAD at the top, so the restores below would put what this
       # run did not write back there, beside raw/, where the extractor does not
-      # read it. Read HEAD into the index under raw/ instead: what this run did
-      # not write then reads as deleted under raw/, and goes back there.
+      # read it. Move what the index holds at the top under raw/ instead: what
+      # this run did not write then reads as deleted under raw/, and goes back
+      # there. A HEAD with data on both sides, which a run of an older revision
+      # of this workflow would leave once the fetcher writes raw/, is moved the
+      # same way, except where raw/ holds the same path: its copy, the later
+      # one, is kept. Plain files rather than process substitution, so a git
+      # command that fails fails the step.
       - name: Move the index under raw/
         run: |
           set -euo pipefail
 
           dir="ghcr.io/${{ github.repository }}/vuls-data-raw-fortinet-cvrf"
-          if [[ -d "${dir}/raw" ]] && git -C "${dir}" rev-parse --verify -q HEAD > /dev/null && [[ "$(git -C "${dir}" cat-file -t HEAD:raw 2> /dev/null || true)" != "tree" ]]; then
+          if [[ -d "${dir}/raw" ]] && git -C "${dir}" rev-parse --verify -q HEAD > /dev/null && [[ -n "$(git -C "${dir}" ls-tree --name-only HEAD | grep -vx raw || true)" ]]; then
+            git -C "${dir}" ls-tree -r -z --name-only HEAD -- raw > "${RUNNER_TEMP}/raw-held"
+            declare -A held
+            while IFS= read -r -d '' p; do
+              held["${p}"]=1
+            done < "${RUNNER_TEMP}/raw-held"
+            git -C "${dir}" ls-tree -r -z HEAD > "${RUNNER_TEMP}/raw-head"
+            while IFS=$'\t' read -r -d '' meta p; do
+              if [[ ${p} != raw/* ]]; then
+                if [[ -n ${held["raw/${p}"]:-} ]]; then
+                  continue
+                fi
+                p="raw/${p}"
+              fi
+              printf '%s\t%s\0' "${meta}" "${p}"
+            done < "${RUNNER_TEMP}/raw-head" > "${RUNNER_TEMP}/raw-index"
             git -C "${dir}" read-tree --empty
-            git -C "${dir}" read-tree --prefix=raw/ HEAD
+            git -C "${dir}" update-index -z --index-info < "${RUNNER_TEMP}/raw-index"
           fi
 
       - name: Restore FG-IR-012-00[1-8]|FG-IR-013-001

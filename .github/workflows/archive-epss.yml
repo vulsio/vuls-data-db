@@ -46,10 +46,19 @@ jobs:
           # The years are under raw/ once the repository has been fetched since
           # the fetcher started writing what the extractor reads there
           # (MaineK00n/vuls-data-update#1174), and at its top before. An
-          # archive keeps the year where it was here.
+          # archive keeps the year where it was here. Years on both sides of
+          # raw/, which a fetch with an older revision of its workflow could
+          # leave, stop this before anything is pushed: the loop below would
+          # archive only those under raw/.
           root=""
           if [[ -d raw ]]; then
             root="raw/"
+            for p in *; do
+              if [[ ${p} != raw ]]; then
+                echo "::error::unexpected ${p} beside raw/ in vuls-data-raw-epss. expected: nothing"
+                exit 1
+              fi
+            done
           fi
 
           tags=()
