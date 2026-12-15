@@ -196,33 +196,37 @@ jobs:
           # (MaineK00n/vuls-data-update#1174) holds its data there, so the
           # shards are merged rather than mv'd. A shard whose fetch failed
           # this run is the one its last run pushed, which may be from before
-          # that and hold its data at the top. Those are set aside, and go
-          # under raw/ if another shard brought one, as the extractor reads
-          # raw/ alone once there is one. find and "/." rather than a glob:
-          # before the move, every shard is set aside, and a glob over all
-          # of them together can exceed ARG_MAX, which ls would report as
-          # nothing there.
+          # that and hold its data at the top. Those are set aside beside the
+          # repository and go, after the rest, under raw/ if another shard
+          # brought one, as the extractor reads raw/ alone once there is one,
+          # but never over what a shard fetched this run put there. Until
+          # main writes raw/, every shard is set aside, so they are moved, not
+          # copied, which would hold all of them twice on disk. The entries
+          # are found rather than globbed, as in fetch-msuc.yml.
           dir="ghcr.io/${{ github.repository }}/vuls-data-raw-fedora-api"
-          top="${RUNNER_TEMP}/fedora-data-top"
-          mkdir -p "${top}"
+          top="${dir}.top"
           while read -r release; do
             vuls-data-update dotgit pull --dir . --checkout "" "ghcr.io/${{ github.repository }}:fedora-data-${release}"
             shard="ghcr.io/${{ github.repository }}/fedora-data-${release}"
-            if ls "${shard}/"* >/dev/null 2>&1; then
-              if [[ -d "${shard}/raw" ]]; then
-                cp -a "${shard}/"* "${dir}/"
-              else
-                cp -a "${shard}/"* "${top}/"
-              fi
+            to="${dir}"
+            if [[ ! -d "${shard}/raw" ]]; then
+              to="${top}"
+              mkdir -p "${top}"
             fi
+            find "${shard}" -mindepth 1 -maxdepth 1 ! -name '.*' -exec cp -a -t "${to}" -- {} +
             rm -rf "${shard}"
           done <<< "${releases}"
-          if [[ -n $(find "${top}" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+          if [[ -d "${top}" ]]; then
             to="${dir}"
             if [[ -d "${dir}/raw" ]]; then
               to="${dir}/raw"
             fi
-            cp -a "${top}/." "${to}/"
+            find "${top}" -mindepth 1 -maxdepth 1 -print0 | while IFS= read -r -d '' p; do
+              if [[ ! -e "${to}/${p##*/}" ]]; then
+                printf '%s\0' "${p}"
+              fi
+            done | xargs -0 -r mv -t "${to}" --
+            rm -rf "${top}"
           fi
 
       - name: Set Git remote
