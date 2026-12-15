@@ -179,14 +179,15 @@ jobs:
       # there. A HEAD with data on both sides, which a run of an older revision
       # of this workflow would leave once the fetcher writes raw/, is moved the
       # same way, except where raw/ holds the same path: its copy, the later
-      # one, is kept. Plain files rather than process substitution, so a git
+      # one, is kept. What is not data, a README.md or a .claude/, stays at
+      # the top. Plain files rather than process substitution, so a git
       # command that fails fails the step.
       - name: Move the index under raw/
         run: |
           set -euo pipefail
 
           dir="ghcr.io/${{ github.repository }}/vuls-data-raw-fortinet-cvrf"
-          if [[ -d "${dir}/raw" ]] && git -C "${dir}" rev-parse --verify -q HEAD > /dev/null && [[ -n "$(git -C "${dir}" ls-tree --name-only HEAD | grep -vx raw || true)" ]]; then
+          if [[ -d "${dir}/raw" ]] && git -C "${dir}" rev-parse --verify -q HEAD > /dev/null && [[ -n "$(git -C "${dir}" ls-tree --name-only HEAD | grep -vxE 'raw|README\.md|\.claude' || true)" ]]; then
             git -C "${dir}" ls-tree -r -z --name-only HEAD -- raw > "${RUNNER_TEMP}/raw-held"
             declare -A held
             while IFS= read -r -d '' p; do
@@ -194,12 +195,15 @@ jobs:
             done < "${RUNNER_TEMP}/raw-held"
             git -C "${dir}" ls-tree -r -z HEAD > "${RUNNER_TEMP}/raw-head"
             while IFS=$'\t' read -r -d '' meta p; do
-              if [[ ${p} != raw/* ]]; then
-                if [[ -n ${held["raw/${p}"]:-} ]]; then
-                  continue
-                fi
-                p="raw/${p}"
-              fi
+              case ${p} in
+                raw/* | README.md | .claude/*) ;;
+                *)
+                  if [[ -n ${held["raw/${p}"]:-} ]]; then
+                    continue
+                  fi
+                  p="raw/${p}"
+                  ;;
+              esac
               printf '%s\t%s\0' "${meta}" "${p}"
             done < "${RUNNER_TEMP}/raw-head" > "${RUNNER_TEMP}/raw-index"
             git -C "${dir}" read-tree --empty
