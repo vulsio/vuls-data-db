@@ -199,30 +199,31 @@ jobs:
             exit 1
           fi
           # Every shard fetched since the fetcher wrote under raw/
-          # (MaineK00n/vuls-data-update#1174) holds its data there, so the
-          # shards are merged rather than mv'd. A shard whose fetch failed
-          # this run is the one its last run pushed, which may be from before
-          # that and hold its data at the top. Those are set aside beside the
-          # repository and go, after the rest, under raw/ if another shard
-          # brought one, as the extractor reads raw/ alone once there is one,
-          # but never over an update a shard fetched this run put there: a
-          # supersedence chain crosses shards, so one update can be in two.
-          # Until main writes raw/, every shard is set aside, so they are
-          # moved, not copied, which would hold all of them twice on disk.
-          # The entries are found rather than globbed: a shard from before
-          # raw/ holds its updates flat, and a glob over them can outgrow a
-          # command line.
+          # (MaineK00n/vuls-data-update#1174) holds its data there, so what
+          # each holds in raw/ is moved into the repository's raw/, one level
+          # down. A shard whose fetch failed this run is the one its last run
+          # pushed, which may be from before that and hold its data at the
+          # top. Those are set aside beside the repository and go, after the
+          # rest, under raw/ if another shard brought one, as the extractor
+          # reads raw/ alone once there is one, but never over what the shards
+          # with raw/ put there: a supersedence chain crosses shards, so one
+          # update can be in two. Everything is moved, not copied, which would
+          # hold each shard twice on disk, and the entries are found rather
+          # than globbed: a shard holds its updates flat, and a glob over them
+          # can outgrow a command line.
           dir="ghcr.io/${{ github.repository }}/vuls-data-raw-microsoft-msuc"
           top="${dir}.top"
           while read -r name; do
             vuls-data-update dotgit pull --dir . --checkout "" "ghcr.io/${{ github.repository }}:microsoft-msuc-data-${name}"
             shard="ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}"
-            to="${dir}"
-            if [[ ! -d "${shard}/raw" ]]; then
-              to="${top}"
+            if [[ -d "${shard}/raw" ]]; then
+              mkdir -p "${dir}/raw"
+              find "${shard}/raw" -mindepth 1 -maxdepth 1 -exec mv -t "${dir}/raw" -- {} +
+              find "${shard}" -mindepth 1 -maxdepth 1 ! -name '.*' ! -name raw -exec mv -t "${dir}" -- {} +
+            else
               mkdir -p "${top}"
+              find "${shard}" -mindepth 1 -maxdepth 1 ! -name '.*' -exec mv -t "${top}" -- {} +
             fi
-            find "${shard}" -mindepth 1 -maxdepth 1 ! -name '.*' -exec cp -a -t "${to}" -- {} +
             rm -rf "${shard}"
           done <<< "${names}"
           if [[ -d "${top}" ]]; then
