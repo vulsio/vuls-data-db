@@ -35,7 +35,11 @@ description: |
     the job summary when a check did not pass, and prints to the log what
     failed (each check's FAIL rows), which is what the Failure Report's
     annotation of the job shows. The reports are in the log of their
-    steps either way.
+    steps either way. The parts thus make one Markdown document, where
+    GitHub renders the summary of each step on its own, so each section
+    starts with a blank line: after the `</details>` the part before it
+    ends with, a `---` or `## ...` line would be read as more of that
+    HTML block and shown as plain text.
 
     The summary is written in step order, so the aggregate
     "Diff guard summary" table unavoidably comes last. To keep it visible
@@ -374,7 +378,7 @@ runs:
         set -o pipefail
 
         if [ -z "$(ls -A ./scan-results)" ]; then
-          echo "---" >> "$DIFF_GUARD_SUMMARY"
+          printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
           echo "## Diff detection (vuls0 master HEAD) — skipped (no fixtures)" >> "$DIFF_GUARD_SUMMARY"
           echo "rc=skip" >> "$GITHUB_OUTPUT"
           exit 0
@@ -394,7 +398,7 @@ runs:
           | tee ./diff-detection-report.md
         rc=$?
 
-        echo "---" >> "$DIFF_GUARD_SUMMARY"
+        printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
         echo "## Diff detection (vuls0 master HEAD) — rc=${rc}" >> "$DIFF_GUARD_SUMMARY"
         # Excerpt (Result line + FAIL rows) with the full report collapsed
         # into <details>; rendering is shared with the other two diff
@@ -469,7 +473,7 @@ runs:
         set -o pipefail
 
         if [ -z "$(ls -A ./scan-results-old)" ]; then
-          echo "---" >> "$DIFF_GUARD_SUMMARY"
+          printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
           echo "## Diff detection (older pinned vuls0 @${VULS0_OLD_REF:0:7}) — skipped (no fixtures)" >> "$DIFF_GUARD_SUMMARY"
           echo "rc=skip" >> "$GITHUB_OUTPUT"
           exit 0
@@ -487,7 +491,7 @@ runs:
           | tee ./diff-detection-old-report.md
         rc=$?
 
-        echo "---" >> "$DIFF_GUARD_SUMMARY"
+        printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
         echo "## Diff detection (older pinned vuls0 @${VULS0_OLD_REF:0:7}) — rc=${rc}" >> "$DIFF_GUARD_SUMMARY"
         # Shared excerpt rendering; see render-excerpt.sh.
         bash "${GITHUB_ACTION_PATH}/render-excerpt.sh" ./diff-detection-old-report.md 100 >> "$DIFF_GUARD_SUMMARY"
@@ -517,7 +521,7 @@ runs:
           | tee ./diff-report.md
         rc=$?
 
-        echo "---" >> "$DIFF_GUARD_SUMMARY"
+        printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
         echo "## Diff vuls.db — rc=${rc}" >> "$DIFF_GUARD_SUMMARY"
         # Shared excerpt rendering; see render-excerpt.sh.
         bash "${GITHUB_ACTION_PATH}/render-excerpt.sh" ./diff-report.md 300 >> "$DIFF_GUARD_SUMMARY"
@@ -574,6 +578,7 @@ runs:
         rc_db_disp="${RC_DB:-?}"
 
         {
+          echo ""
           echo "---"
           echo "## Diff guard summary"
           echo ""
