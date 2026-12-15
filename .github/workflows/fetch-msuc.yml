@@ -198,15 +198,38 @@ jobs:
             echo "::error::no shard names in the list-names output"
             exit 1
           fi
+          # Every shard fetched since the fetcher wrote under raw/
+          # (MaineK00n/vuls-data-update#1174) holds its data there, so the
+          # shards are merged rather than mv'd. A shard whose fetch failed
+          # this run is the one its last run pushed, which may be from before
+          # that and hold its data at the top. Those are set aside, and go
+          # under raw/ if another shard brought one, as the extractor reads
+          # raw/ alone once there is one. find and "/." rather than a glob:
+          # before the move, every shard is set aside, and a glob over all
+          # of them together can exceed ARG_MAX, which ls would report as
+          # nothing there.
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-microsoft-msuc"
+          top="${RUNNER_TEMP}/microsoft-msuc-data-top"
+          mkdir -p "${top}"
           while read -r name; do
             vuls-data-update dotgit pull --dir . --checkout "" "ghcr.io/${{ github.repository }}:microsoft-msuc-data-${name}"
-            # every shard writes the same top-level raw/ once the fetcher writes
-            # there (MaineK00n/vuls-data-update#1174), so merge instead of mv
-            if ls "ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}/"* >/dev/null 2>&1; then
-              cp -a "ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}/"* "ghcr.io/${{ github.repository }}/vuls-data-raw-microsoft-msuc/"
+            shard="ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}"
+            if ls "${shard}/"* >/dev/null 2>&1; then
+              if [[ -d "${shard}/raw" ]]; then
+                cp -a "${shard}/"* "${dir}/"
+              else
+                cp -a "${shard}/"* "${top}/"
+              fi
             fi
-            rm -rf "ghcr.io/${{ github.repository }}/microsoft-msuc-data-${name}"
+            rm -rf "${shard}"
           done <<< "${names}"
+          if [[ -n $(find "${top}" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+            to="${dir}"
+            if [[ -d "${dir}/raw" ]]; then
+              to="${dir}/raw"
+            fi
+            cp -a "${top}/." "${to}/"
+          fi
 
       - name: Set Git remote
         run: |
