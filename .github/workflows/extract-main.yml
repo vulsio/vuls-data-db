@@ -312,11 +312,22 @@ jobs:
           errors="$(mktemp)"
           rc=0
           timeout 20m vuls-data-update check unconverted "$REPO" > "$report" 2> "$errors" || rc=$?
+
+          # The report and the errors hold the vendor's text, in which the
+          # runner would take a "##[...]" anywhere in a line for a workflow
+          # command, so they are printed with commands stopped: both to
+          # stdout, so that nothing of them comes after the resume.
+          token="$(cat /proc/sys/kernel/random/uuid)"
+          echo "::stop-commands::${token}"
           cat "$report"
+          if ((rc != 0)); then
+            cat "$errors"
+          fi
+          echo "::${token}::"
+
           if ((rc == 0)); then
             exit 0
           fi
-          cat "$errors" >&2
 
           # Only a check that failed writes to the job summary, as only a
           # guard that failed does: the page of a run of every source would
