@@ -68,7 +68,9 @@ on:
           - jvn-feed-rss
           - k8s-json
           - k8s-osv
+          - linux-kbuild
           - linux-osv
+          - linux-vulns
           - mageia-osv
           - maven-ghsa
           - maven-glsa
