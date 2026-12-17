@@ -1,0 +1,443 @@
+name: Concat Archive
+
+# Joins a source's archives in vulsio/vuls-data-db-archive with
+# `vuls-data-update dotgit concat`. Each archive starts with a full copy of the
+# last commit of the archive before it, so a source archived every few commits
+# keeps one copy of nearly the same tree per archive; joined, they keep one.
+#
+# The archives are named by number, from..to, both included, and the run takes
+# every one of them the package still has: a range that went through this
+# workflow before has gaps, which is expected. Each group concat makes is
+# pushed over the tag of its last input, pulled back and compared with what
+# was built, and only then are the group's other inputs untagged. A group of
+# one input is left as it is. The summary records every digest this run
+# replaces, which is what tag.yml needs to put a tag back, for 30 days after
+# the cleanup deletes an untagged version, and the digest of every group it
+# pushed.
+#
+# Another writer to an archive tag would undo a group without either run
+# failing: Git GC (gc.yml, also run by Archive on every archive it makes)
+# force-pushes the tag it pulled, so a GC that pushes over a group's tag after
+# this run untagged the group's other inputs leaves only the last archive of
+# the group, and the cleanup deletes the rest. Its lock is per tag, not the
+# source lock this run holds. So the run stops, before pulling and again
+# before each push, while an Archive Raw run, or an Archive or Git GC run
+# naming the source, is queued or in progress; it compares each tag's digest
+# with what it listed before pushing over it, and checks that every group's
+# tag still holds what it pushed before untagging and once more at the end.
+# Dispatch it when no archive of the source is being made.
+#
+# dry-run (the default) pulls the range and shows the groups without pushing
+# or untagging anything. A long chain is a loop over dispatches, each starting
+# at the joined archive the previous one left, which carries the tags
+# "<archive>/<branch>" of everything joined into it:
+#
+#   gh workflow run concat-archive.yml -f source=redhat-vex-v1 -f from=1 -f to=30
+#   gh workflow run concat-archive.yml -f source=redhat-vex-v1 -f from=30 -f to=60 ...
+#
+# A run that stops after pushing a group and before untagging any of its
+# inputs can be run again over the same range: the group it pushed is one of
+# the inputs then. One that stops partway through untagging a group's inputs
+# cannot (the first of them is gone, and the group no longer joins with what
+# is left): untag the rest with untag.yml; the group holds all of them.
+# `registry untag` moves the tag to an empty manifest before deleting that
+# manifest; if the delete fails, the tag stays on it, which the List step
+# reports as a tag without a dotgit layer. Remove it with untag.yml.
+#
+# epss is not a chain (each year is a repository of its own), so concat
+# refuses its archives.
+
+run-name: "Concat Archive vuls-data-raw-${{ inputs.source }}-archive-{${{ inputs.from }}..${{ inputs.to }}}${{ inputs.dry-run && ' (dry run)' || '' }} by @${{ github.actor }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Source name, as in vuls-data-raw-<source> (e.g. redhat-vex-v1)"
+        required: true
+        type: string
+      from:
+        description: "First archive number of the range"
+        required: true
+        type: number
+      to:
+        description: "Last archive number of the range"
+        required: true
+        type: number
+      max-size:
+        description: "concat --max-size: each joined .git stays within it. ghcr.io takes layers up to 10 GB, uploaded within 10 minutes"
+        required: true
+        default: "8GB"
+        type: string
+      max-input-gib:
+        description: "Refuse a range whose layers add up to more than this many GiB, before pulling it"
+        required: true
+        default: 25
+        type: number
+      dry-run:
+        description: "Show the groups without pushing or untagging"
+        required: true
+        default: true
+        type: boolean
+
+permissions: {}
+
+jobs:
+  concat:
+    name: Concat vuls-data-raw-${{ inputs.source }}-archive-{${{ inputs.from }}..${{ inputs.to }}}
+    # Once the source pipelines hold this group from fetch through archive
+    # (vulsio/vuls-data-db#266), an archive of the source is never made while
+    # its archives are rewritten; until then, the check of running workflows
+    # below is what keeps them apart. A pending run waits in line rather than
+    # replacing a pending pipeline.
+    # Git GC holds a lock of its own per tag; see the header for how the run
+    # keeps clear of it.
+    concurrency:
+      group: source-${{ inputs.source }}
+      queue: max
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    env:
+      SOURCE: ${{ inputs.source }}
+      FROM: ${{ inputs.from }}
+      TO: ${{ inputs.to }}
+      MAX_SIZE: ${{ inputs.max-size }}
+      MAX_INPUT_GIB: ${{ inputs.max-input-gib }}
+      PACKAGE: ghcr.io/vulsio/vuls-data-db-archive
+      LAYER_MEDIA_TYPE: application/vnd.vulsio.vuls-data-db.dotgit.layer.v1.tar+zstd
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Maximize build space
+        uses: AdityaGarg8/remove-unwanted-software@90e01b21170618765a73370fcc3abbd1684a7793 # v5
+        with:
+          remove-dotnet: "true"
+          remove-android: "true"
+          remove-haskell: "true"
+          remove-codeql: "true"
+          remove-docker-images: "true"
+          remove-large-packages: "false"
+          remove-cached-tools: "true"
+          remove-swapfile: "true"
+
+      - name: Set global git config
+        run: |
+          git config --global gc.auto 0
+          git config --global maintenance.auto false
+          git config --global init.defaultBranch main
+          git config --global user.email "action@github.com"
+          git config --global user.name "GitHub Action"
+
+      - name: Set up Go 1.x
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v6
+        with:
+          go-version: "stable"
+          cache: false
+
+      - name: Install vuls-data-update
+        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        with:
+          package: github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@main
+
+      # Sourced by the steps below.
+      - name: Write helpers
+        run: |
+          cat > "${RUNNER_TEMP}/helpers.sh" <<'EOF'
+          prefix="vuls-data-raw-${SOURCE}-archive-"
+
+          # The source's archive tags the package has now, as "<n>\t<tag>\t<digest>",
+          # oldest first.
+          archive_tags() {
+            vuls-data-update dotgit registry ls --repositories "${PACKAGE}" --tagged-only --token "${REGISTRY_TOKEN}" \
+              | jq -r --arg package "${PACKAGE}:" --arg prefix "${prefix}" '
+                  .[]
+                  | select(.name | startswith($package + $prefix))
+                  | (.name | ltrimstr($package)) as $tag
+                  | ($tag | ltrimstr($prefix)) as $n
+                  | select($n | test("^[0-9]+$"))
+                  | [($n | tonumber), $tag, .digest]
+                  | @tsv' \
+              | sort -n -k1,1
+          }
+
+          # The digest a tag holds now, empty if the package does not have it.
+          digest_now() {
+            archive_tags | awk -F'\t' -v tag="$1" '$2 == tag { print $3 }'
+          }
+
+          # Stops while another run may write to the source's archive tags:
+          # Archive Raw (its Archive and Git GC jobs are not runs of their own),
+          # and Archive or Git GC dispatched for the source.
+          no_other_writers() {
+            local found=0 workflow status
+            # `gh run list` fails on a workflow the repository has never had
+            # (Archive Raw goes away with vulsio/vuls-data-db#266).
+            gh workflow list --all --limit 1000 --json path --jq '.[].path' > workflows.txt
+            for workflow in archive-raw.yml archive.yml gc.yml; do
+              if ! grep -qx ".github/workflows/${workflow}" workflows.txt; then
+                continue
+              fi
+              for status in queued in_progress waiting requested pending; do
+                gh run list --workflow "${workflow}" --status "${status}" --limit 100 --json displayTitle,url \
+                  --jq '.[] | [.displayTitle, .url] | @tsv' > runs.tsv
+                while IFS=$'\t' read -r title url; do
+                  if [[ "${workflow}" == "archive-raw.yml" || "${title}" == *"vuls-data-raw-${SOURCE} "* || "${title}" == *"vuls-data-raw-${SOURCE}:"* || "${title}" == *"${prefix}"* ]]; then
+                    echo "::error::${workflow} is ${status}: ${title} (${url}). It may write to an archive tag of ${SOURCE}; dispatch this again once it is done"
+                    found=1
+                  fi
+                done < runs.tsv
+              done
+            done
+            return "${found}"
+          }
+
+          # The refs and shallow roots of a repository, failing on a repository
+          # without a branch.
+          refs_of() {
+            git -C "$1" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags > "$2"
+            if ! grep -q '^refs/heads/' "$2"; then
+              echo "::error::no branch in $1"
+              return 1
+            fi
+            if [[ -f "$1/.git/shallow" ]]; then
+              sort "$1/.git/shallow" | sed 's/^/shallow /' >> "$2"
+            fi
+          }
+          EOF
+
+      # Everything after this reads the list written here: the tags of the
+      # range, oldest first, with their digests, so the summary can name what
+      # a later step replaces even if that step fails.
+      - name: List the archives of the range
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/helpers.sh"
+
+          if [[ ! "${SOURCE}" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+            echo "::error::unexpected source. expected: a name such as redhat-vex-v1, actual: ${SOURCE}"
+            exit 1
+          fi
+          if [[ "${SOURCE}" == "epss" ]]; then
+            echo "::error::the epss archives are one repository per year, not a chain, so they cannot be joined"
+            exit 1
+          fi
+          for v in FROM TO MAX_INPUT_GIB; do
+            if [[ ! "${!v}" =~ ^[0-9]+$ ]]; then
+              echo "::error::unexpected ${v}. expected: a whole number, actual: ${!v}"
+              exit 1
+            fi
+          done
+          if (( FROM < 1 || TO <= FROM )); then
+            echo "::error::unexpected range. expected: 1 <= from < to, actual: from=${FROM}, to=${TO}"
+            exit 1
+          fi
+
+          no_other_writers
+
+          archive_tags | awk -F'\t' -v from="${FROM}" -v to="${TO}" '$1 >= from && $1 <= to' > archives.tsv
+
+          for n in "${FROM}" "${TO}"; do
+            if ! cut -f1 archives.tsv | grep -qx "${n}"; then
+              echo "::error::${PACKAGE}:${prefix}${n} is not a tag. from and to must name archives the package has"
+              exit 1
+            fi
+          done
+
+          total=0
+          : > sizes.tsv
+          while IFS=$'\t' read -r n tag digest; do
+            if ! manifest=$(vuls-data-update dotgit registry status "${PACKAGE}:${tag}"); then
+              echo "::error::${PACKAGE}:${tag} has no dotgit layer. A tag an untag left on its empty manifest is removed with untag.yml"
+              exit 1
+            fi
+            size=$(echo "${manifest}" | jq --arg mediaType "${LAYER_MEDIA_TYPE}" '.layers[] | select(.mediaType == $mediaType) | .size')
+            printf '%s\t%s\t%s\t%s\n' "${n}" "${tag}" "${digest}" "${size}" >> sizes.tsv
+            total=$(( total + size ))
+          done < archives.tsv
+
+          {
+            echo "### Archives of vuls-data-raw-${SOURCE}, ${FROM}..${TO}"
+            echo
+            echo "| archive | digest | layer [MiB] |"
+            echo "| :-- | :-- | --: |"
+            while IFS=$'\t' read -r n tag digest size; do
+              echo "| \`${tag}\` | \`${digest}\` | $(( size / 1024 / 1024 )) |"
+            done < sizes.tsv
+            echo
+            echo "$(wc -l < sizes.tsv) archives, $(( total / 1024 / 1024 )) MiB in all"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          if (( total > MAX_INPUT_GIB * 1024 * 1024 * 1024 )); then
+            echo "::error::the range takes $(( total / 1024 / 1024 )) MiB of layers, more than max-input-gib (${MAX_INPUT_GIB} GiB). Narrow the range"
+            exit 1
+          fi
+
+      # A pull is by tag, so a tag that moved while it was pulled would give
+      # something other than the digest listed. Compare them after the pulls.
+      - name: Pull the archives
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/helpers.sh"
+
+          while IFS=$'\t' read -r n tag digest size; do
+            vuls-data-update dotgit pull --dir archives "${PACKAGE}:${tag}"
+          done < sizes.tsv
+
+          archive_tags > now.tsv
+          while IFS=$'\t' read -r n tag digest size; do
+            now=$(awk -F'\t' -v tag="${tag}" '$2 == tag { print $3 }' now.tsv)
+            if [[ "${now}" != "${digest}" ]]; then
+              echo "::error::${PACKAGE}:${tag} moved from ${digest} to ${now:-nothing} while the run read it. Dispatch this again"
+              exit 1
+            fi
+          done < sizes.tsv
+
+      - name: Plan the groups
+        run: |
+          set -euo pipefail
+
+          inputs=()
+          while IFS=$'\t' read -r n tag digest size; do
+            inputs+=("archives/${PACKAGE}/${tag}")
+          done < sizes.tsv
+
+          vuls-data-update dotgit concat --dir joined --max-size "${MAX_SIZE}" --dry-run "${inputs[@]}" > plan.json
+          jq . plan.json
+
+          {
+            echo "### Groups (max-size ${MAX_SIZE})"
+            echo
+            echo "| pushed as | inputs | commits | predicted [MiB] |"
+            echo "| :-- | --: | --: | --: |"
+            jq -r '.[] | "| `\(.name)`\(if .path then "" else " (left as it is)" end) | \(.inputs | length) | \(.commits) | \(.size.predicted / 1048576 | floor) |"' plan.json
+            echo
+            echo "The predicted size leaves out the deltas the inputs share, so a group comes out smaller than it."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Concat
+        if: ${{ !inputs.dry-run }}
+        run: |
+          set -euo pipefail
+
+          inputs=()
+          while IFS=$'\t' read -r n tag digest size; do
+            inputs+=("archives/${PACKAGE}/${tag}")
+          done < sizes.tsv
+
+          vuls-data-update dotgit concat --dir joined --max-size "${MAX_SIZE}" "${inputs[@]}" > outputs.json
+          jq . outputs.json
+
+          # The groups keep everything of the inputs that is pushed below.
+          rm -rf archives
+
+      # One group at a time: push it over its last input's tag, pull it back,
+      # compare it with what concat built, and only then untag the group's
+      # other inputs. A failure leaves the groups before it done and the rest
+      # untouched.
+      - name: Push, verify and untag each group
+        if: ${{ !inputs.dry-run }}
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/helpers.sh"
+
+          listed_digest() {
+            awk -F'\t' -v tag="$1" '$2 == tag { print $3 }' sizes.tsv
+          }
+
+          {
+            echo "### Pushed and untagged"
+            echo
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          : > pushed.tsv
+          for i in $(seq 0 $(( $(jq length outputs.json) - 1 ))); do
+            name=$(jq -r --argjson i "${i}" '.[$i].name' outputs.json)
+            path=$(jq -r --argjson i "${i}" '.[$i].path // empty' outputs.json)
+            commits=$(jq -r --argjson i "${i}" '.[$i].commits' outputs.json)
+            if [[ -z "${path}" ]]; then
+              echo "- \`${name}\`: one input, left as it is" >> "${GITHUB_STEP_SUMMARY}"
+              continue
+            fi
+
+            no_other_writers
+            now=$(digest_now "${name}")
+            if [[ "${now}" != "$(listed_digest "${name}")" ]]; then
+              echo "::error::${PACKAGE}:${name} moved from $(listed_digest "${name}") to ${now:-nothing} since the run listed it. Nothing of this group was pushed"
+              exit 1
+            fi
+
+            vuls-data-update dotgit compress "${path}"
+            vuls-data-update dotgit registry push --force --token "${REGISTRY_TOKEN}" "${PACKAGE}:${name}" "${name}.tar.zst"
+            rm "${name}.tar.zst"
+            joined=$(digest_now "${name}")
+            if [[ -z "${joined}" || "${joined}" == "$(listed_digest "${name}")" ]]; then
+              echo "::error::${PACKAGE}:${name} is listed as ${joined:-nothing} after the push, not as a new digest. Nothing of it was untagged; dispatch this again"
+              exit 1
+            fi
+            printf '%s\t%s\n' "${name}" "${joined}" >> pushed.tsv
+            echo "- \`${name}\`: pushed \`${joined}\` over \`$(listed_digest "${name}")\`" >> "${GITHUB_STEP_SUMMARY}"
+
+            vuls-data-update dotgit pull --dir verify "${PACKAGE}:${name}"
+            pulled="verify/${PACKAGE}/${name}"
+            refs_of "${path}" built.refs
+            refs_of "${pulled}" pulled.refs
+            if ! diff built.refs pulled.refs; then
+              echo "::error::${PACKAGE}:${name} as pulled back has other refs than the group built. Nothing of it was untagged"
+              exit 1
+            fi
+            got=$(git -C "${pulled}" rev-list --count --branches --tags)
+            if [[ "${got}" != "${commits}" ]]; then
+              echo "::error::unexpected number of commits in ${PACKAGE}:${name} as pulled back. expected: ${commits}, actual: ${got}. Nothing of it was untagged"
+              exit 1
+            fi
+            git -C "${pulled}" fsck --connectivity-only --no-dangling --no-progress
+            rm -rf "${pulled}" "${path}"
+
+            # What was pulled back is what was pushed only if the tag did not
+            # move in between, and the inputs may go only while it holds it.
+            if [[ "$(digest_now "${name}")" != "${joined}" ]]; then
+              echo "::error::${PACKAGE}:${name} no longer holds the group pushed as ${joined}. Nothing of it was untagged"
+              exit 1
+            fi
+
+            for input in $(jq -r --argjson i "${i}" '.[$i].inputs[]' outputs.json); do
+              tag=$(basename "${input}")
+              if [[ "${tag}" == "${name}" ]]; then
+                continue
+              fi
+              vuls-data-update dotgit registry untag --token "${REGISTRY_TOKEN}" "${PACKAGE}:${tag}"
+              echo "  - untagged \`${tag}\` (\`$(listed_digest "${tag}")\`)" >> "${GITHUB_STEP_SUMMARY}"
+            done
+          done
+
+      # Also after a failure in a later group: a writer that started after the
+      # checks above could still push over a group already done. Say so while
+      # its inputs can be put back.
+      - name: Check the groups pushed
+        if: ${{ always() && !inputs.dry-run }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! -s pushed.tsv ]]; then
+            exit 0
+          fi
+          source "${RUNNER_TEMP}/helpers.sh"
+          {
+            echo
+            echo "Put a tag back with the Tag workflow and its digest above. It restores a version the cleanup has deleted, for 30 days."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          archive_tags > now.tsv
+          moved=0
+          while IFS=$'\t' read -r name joined; do
+            now=$(awk -F'\t' -v tag="${name}" '$2 == tag { print $3 }' now.tsv)
+            if [[ "${now}" != "${joined}" ]]; then
+              echo "::error::${PACKAGE}:${name} holds ${now:-nothing}, not the group pushed as ${joined}. Put the group back with the Tag workflow and ${joined}, or its inputs with their digests above"
+              moved=1
+            fi
+          done < pushed.tsv
+          exit "${moved}"
