@@ -70,15 +70,15 @@ You need `vuls-data-update` from main (`go install github.com/MaineK00n/vuls-dat
 
   ```sh
   vuls-data-update dotgit registry status ghcr.io/vulsio/vuls-data-db:vuls-data-raw-redhat-package-manifest > registry-now.json && cmp registry-at-pull.json registry-now.json && echo "nothing was pushed since the note"
-  for w in fetch-all.yml fetch-redhat-package-manifest.yml gc-raw.yml gc.yml archive-raw.yml archive.yml truncate.yml restore-all.yml restore.yml; do gh run list --repo vulsio/vuls-data-db --workflow "$w" --status in_progress; done
+  for w in pipelines.yml fetch-redhat-package-manifest.yml gc.yml archive.yml truncate.yml restore-all.yml restore.yml; do gh run list --repo vulsio/vuls-data-db --workflow "$w" --status in_progress; done
   ```
 
-  These workflows push this tag. The fetch job pushes only when it commits. The others always push, whether dispatched on their own or run by another workflow: the Git GC (gc.yml, which Fetch All and gc-raw.yml run), the archive (archive.yml, which archive-raw.yml runs), truncate.yml, and a restore (restore.yml, which restore-all.yml runs).
+  These workflows push this tag. The fetch job (fetch-redhat-package-manifest.yml, which Pipelines runs) pushes only when it commits. The others always push, whether dispatched on their own or run by another workflow: the Git GC (gc.yml), the archive (archive.yml, which Pipelines runs after the fetch), truncate.yml, and a restore (restore.yml, which restore-all.yml runs).
 - [ ] Compress, and push the repository to the registry:
 
   ```sh
   vuls-data-update dotgit compress ghcr.io/vulsio/vuls-data-db/vuls-data-raw-redhat-package-manifest && vuls-data-update dotgit registry push --force ghcr.io/vulsio/vuls-data-db:vuls-data-raw-redhat-package-manifest vuls-data-raw-redhat-package-manifest.tar.zst
   ```
 
-- [ ] After the next Fetch All, check two things: its fetch of vuls-data-raw-redhat-package-manifest passed, and the repository still holds your commit.
+- [ ] After the next Pipelines run of the 12 h tier, check two things: its fetch of vuls-data-raw-redhat-package-manifest passed, and the repository still holds your commit.
 - [ ] Close this issue.

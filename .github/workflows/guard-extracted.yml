@@ -10,7 +10,7 @@ name: Guard Extracted
 # two one-source dbs are built from the lock with `vuls db build` and run
 # through the diff-guard action. On a pass the lock's row is moved to H, so
 # the next DB build picks it up; on a fail the lock stays at B and this job
-# fails, which marks the source's leg of `Extract All` failed. The row only
+# fails, which marks the extract that called it failed. The row only
 # moves forward (H must descend from B), and a source without detection data
 # is built at H but not diffed. A row an operator holds ("hold": true, set by
 # approve.yml) is not judged and stays where it is. Every row has a commit:
@@ -168,8 +168,8 @@ jobs:
               continue
             fi
 
-            # The two lines below go to the log only. Extract All runs this
-            # job once for every source, and a line in the job summary from
+            # The two lines below go to the log only. A Pipelines run runs
+            # this job once for every source, and a line in the job summary from
             # each of them (for most, "already at") buries the sources that
             # failed. The summary still gets the rows above that are out of
             # the ordinary (held, not a dotgit).
@@ -533,7 +533,7 @@ jobs:
               exit 0
             fi
             echo "push rejected (attempt ${attempt}); refetching"
-            # Many sources pass in the same Extract All; the jitter keeps
+            # Many sources pass in the same Pipelines run; the jitter keeps
             # their retries from colliding again.
             sleep $((RANDOM % 10 + attempt * 5))
           done

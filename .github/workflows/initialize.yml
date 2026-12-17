@@ -3,8 +3,8 @@ name: Initialize
 run-name: "Initialize vuls-data-${{ inputs.kind }}-${{ inputs.target }}${{ inputs.force && ' (force)' || '' }} by @${{ github.actor }}"
 
 # Bootstraps an empty dotgit OCI image
-# (ghcr.io/<repo>:vuls-data-<kind>-<target>) so that the incremental fetch-all /
-# extract-all workflows have a base to pull and update. The image content is a
+# (ghcr.io/<repo>:vuls-data-<kind>-<target>) so that the incremental fetch /
+# extract workflows have a base to pull and update. The image content is a
 # fresh `git init` plus a single empty commit. For kind=extracted, both `main`
 # and `nightly` branches are created (extract-main.yml selects one via input).
 
