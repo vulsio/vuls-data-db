@@ -335,7 +335,7 @@ jobs:
   truncate:
     name: Truncate
     needs: [extract, extract-redhat, extract-nightly, extract-redhat-nightly]
-    if: ${{ !cancelled() && (fromJSON(inputs.source).main || fromJSON(inputs.source).nightly) }}
+    if: ${{ !cancelled() && fromJSON(inputs.source).truncate && (fromJSON(inputs.source).main || fromJSON(inputs.source).nightly) }}
     uses: ./.github/workflows/truncate.yml
     permissions:
       contents: read
@@ -348,7 +348,7 @@ jobs:
   truncate-rhel:
     name: Truncate -rhel
     needs: [extract, extract-redhat, extract-nightly, extract-redhat-nightly]
-    if: ${{ !cancelled() && fromJSON(inputs.source).rhel }}
+    if: ${{ !cancelled() && fromJSON(inputs.source).truncate && fromJSON(inputs.source).rhel }}
     uses: ./.github/workflows/truncate.yml
     permissions:
       contents: read

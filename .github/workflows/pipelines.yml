@@ -1,6 +1,6 @@
 name: Pipelines
 
-run-name: "Pipelines (${{ github.event.schedule || inputs.sources }})"
+run-name: "Pipelines (${{ github.event.schedule || inputs.sources }}${{ inputs.fast && ', fast' || '' }})"
 
 # Runs every source in sources.json through its own pipeline
 # (source-pipeline.yml): fetch, extract, then archive and truncate. A source
@@ -47,6 +47,11 @@ on:
         description: "Sources to run: names from sources.json, or tiers (e.g. 6h) for all of theirs, space-separated"
         required: true
         type: string
+      fast:
+        description: "Fetch and extract only, to get an upstream or extractor fix through quickly: skip the archive and the truncate, which the next scheduled run does"
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -82,6 +87,7 @@ jobs:
             }
           SCHEDULE: ${{ github.event.schedule }}
           REQUESTED: ${{ inputs.sources }}
+          FAST: ${{ inputs.fast == true }}
         run: |
           set -euo pipefail
 
@@ -92,7 +98,7 @@ jobs:
             fi
           done
 
-          sources=$(jq -c --argjson tiers "${TIERS}" --arg schedule "${SCHEDULE}" --arg requested "${REQUESTED}" '
+          sources=$(jq -c --argjson tiers "${TIERS}" --arg schedule "${SCHEDULE}" --arg requested "${REQUESTED}" --argjson fast "${FAST}" '
             def fetched: (.fetch // "main") | IN("frozen", "none") | not;
             def active: fetched or (.extract | type) == "array" or .rhel == true;
 
@@ -126,9 +132,10 @@ jobs:
                 nightly: ([.extract[]?] | index("nightly") != null),
                 reads: (.reads // [] | join(" ")),
                 rhel: (.rhel == true),
-                archive: (fetched and .archive != false),
+                archive: (fetched and .archive != false and ($fast | not)),
+                truncate: ($fast | not),
                 with: [$with[].name],
-                with_archive: [$with[] | select(.archive != false) | .name]
+                with_archive: (if $fast then [] else [$with[] | select(.archive != false) | .name] end)
               })
           ' .github/workflows/sources.json)
 
