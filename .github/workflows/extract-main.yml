@@ -174,6 +174,8 @@ jobs:
       cancel-in-progress: false
     outputs:
       commit: ${{ steps.head.outputs.commit }}
+      unconverted: ${{ steps.unconverted.outputs.result }}
+      unconverted-message: ${{ steps.unconverted.outputs.message }}
     runs-on: ubuntu-latest
     steps:
       - name: Maximize build space
@@ -260,6 +262,65 @@ jobs:
       - name: Record the extracted head
         id: head
         run: echo "commit=$(git -C ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }} rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # An extractor keeps what it cannot convert as an unconverted criterion
+      # with the reason why, rather than failing the extract on it, so that
+      # one product it does not know holds back nothing else. The check fails
+      # on the criteria the extractor has to be fixed for: a product it does
+      # not know, a version it cannot parse, a criterion without a reason.
+      # It runs after the push and never fails this job, so neither the data
+      # nor the guard waits for it; the unconverted job below fails instead,
+      # at every extract until the extractor is fixed.
+      - name: Check unconverted criteria
+        id: unconverted
+        env:
+          REPO: ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+
+          # A vuls-data-update without the command (main, until nightly with
+          # it is merged into main) has nothing to check with.
+          help="$(vuls-data-update check --help 2>/dev/null || true)"
+          if ! grep -qE '^[[:space:]]+unconverted[[:space:]]' <<< "$help"; then
+            echo "vuls-data-update@${BRANCH} has no check unconverted; not checked"
+            echo "result=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          report="$(mktemp)"
+          errors="$(mktemp)"
+          result=success
+          vuls-data-update check unconverted "$REPO" > "$report" 2> "$errors" || result=failure
+          cat "$report"
+          echo "result=${result}" >> "$GITHUB_OUTPUT"
+          if [[ "$result" == failure ]]; then
+            cat "$errors" >&2
+            # Only a check that failed writes to the job summary, as only a
+            # guard that failed does: the page of a run of every source
+            # would otherwise carry a report for each.
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+            # The first line is what failed: the criteria to fix, or why the
+            # check could not run.
+            message="$(head -n 1 "$errors")"
+            echo "message=${message:-vuls-data-update check unconverted failed}" >> "$GITHUB_OUTPUT"
+          fi
+
+  unconverted:
+    name: unconverted ${{ inputs.target }}@${{ inputs.branch }}
+    needs: extract
+    if: needs.extract.outputs.unconverted == 'failure'
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail on the unconverted criteria to fix
+        env:
+          TARGET: ${{ inputs.target }}
+          BRANCH: ${{ inputs.branch }}
+          MESSAGE: ${{ needs.extract.outputs.unconverted-message }}
+        run: |
+          echo "::error::vuls-data-extracted-${TARGET}@${BRANCH}: ${MESSAGE} (see the step Check unconverted criteria of the extract job)"
+          exit 1
 
   guard:
     name: guard ${{ inputs.target }}@${{ inputs.branch }}
