@@ -276,8 +276,10 @@ jobs:
       # step reports, it writes as its result and ends without an error, so
       # that the job's page carries the unconverted job's annotation alone; a
       # failure it does not (a crash, the step's timeout) is its outcome. With
-      # continue-on-error, this job ends as it would without the check
-      # whatever happens to it. The guard, which needs this job, and the
+      # continue-on-error, a failure of the check leaves this job's end as it
+      # would be without it; a runner lost or a run cancelled while it runs
+      # does not, as in any step after the push. The guard, which needs this
+      # job, and the
       # extracts and GC that wait on its concurrency group still wait for the
       # check's run time, which the timeouts bound: a tree of 100,000 data
       # files takes about 5 seconds.
@@ -335,14 +337,25 @@ jobs:
           # summary over 1 MiB.
           head -c 1000000 "$report" >> "$GITHUB_STEP_SUMMARY"
 
-          # The first line is what failed: the criteria to fix, or why the
-          # check could not run.
-          message="$(head -n 1 "$errors")"
+          # The error is printed with %+v: its messages, innermost first, each
+          # followed by its stack (a function line, then a file line indented
+          # by a tab). Joined outermost first, the messages are the error on
+          # one line, as %v gives it: the criteria to fix, or why the check
+          # could not run and on which file.
+          message="$(awk '
+            { line[NR] = $0 }
+            END {
+              for (i = NR; i >= 1; i--) {
+                if (line[i] == "" || line[i] ~ /^\t/ || (i < NR && line[i + 1] ~ /^\t/)) continue
+                out = out == "" ? line[i] : out ": " line[i]
+              }
+              print out
+            }' "$errors")"
           if ((rc == 124)); then
-            message="timed out after 20 minutes"
+            message="check unconverted timed out after 20 minutes"
           fi
           {
-            echo "message=${message:-exit code ${rc}}"
+            echo "message=${message:-check unconverted failed with exit code ${rc}}"
             echo "result=failure"
           } >> "$GITHUB_OUTPUT"
 
@@ -361,11 +374,11 @@ jobs:
         run: |
           # A workflow command is one line, so %, CR and LF are escaped, as
           # action-run-summary.yml escapes them.
-          message="${MESSAGE:-failed}"
+          message="${MESSAGE:-check unconverted failed}"
           message="${message//'%'/%25}"
           message="${message//$'\r'/%0D}"
           message="${message//$'\n'/%0A}"
-          echo "::error::vuls-data-extracted-${TARGET}@${BRANCH}: check unconverted: ${message} (see the step Check unconverted criteria of the extract job)"
+          echo "::error::vuls-data-extracted-${TARGET}@${BRANCH}: ${message} (see the step Check unconverted criteria of the extract job)"
           exit 1
 
   guard:
