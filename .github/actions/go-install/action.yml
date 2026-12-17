@@ -8,10 +8,9 @@ description: |
   though another try a few seconds later goes through. What a failed try did
   download stays in the module cache, so the next one picks up from there.
 
-  Workflows, most of which do not check out this repository, call it as
-  `vulsio/vuls-data-db/.github/actions/go-install@main`. An action of this
-  repository calls it as `./.github/actions/go-install`, so that it runs the
-  revision it was checked out with.
+  Workflows and the actions of this repository call it as
+  `$/.github/actions/go-install`, which runs it at the commit the workflow
+  runs, whether or not the job checked this repository out.
 
 inputs:
   package:

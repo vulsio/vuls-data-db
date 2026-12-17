@@ -73,12 +73,12 @@ jobs:
           go-version-file: "go.mod"
 
       - name: Install vuls-data-update
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: ./cmd/vuls-data-update
 
       - name: Install xq
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: github.com/sibprogrammer/xq@v1.4.0
 
@@ -188,7 +188,7 @@ jobs:
           fi
 
       - name: Commit
-        uses: vulsio/vuls-data-db/.github/actions/commit@main
+        uses: $/.github/actions/commit
         with:
           dir: ghcr.io/${{ github.repository }}/vuls-data-raw-fortinet-cvrf
           check-run-id: ${{ job.check_run_id }}

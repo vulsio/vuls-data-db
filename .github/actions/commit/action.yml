@@ -39,8 +39,9 @@ description: |
   cannot be read fails the first run, not the first run with something to
   commit.
 
-  Workflows, most of which do not check out this repository, call it as
-  `vulsio/vuls-data-db/.github/actions/commit@main`.
+  Workflows call it as `$/.github/actions/commit`, which runs it at the
+  commit the workflow runs, whether or not the job checked this repository
+  out.
 
 inputs:
   dir:

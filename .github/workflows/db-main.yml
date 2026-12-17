@@ -78,12 +78,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y jq zstd
 
       - name: Install vuls-data-update
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: github.com/MaineK00n/vuls-data-update/cmd/vuls-data-update@nightly
 
       - name: Install vuls
-        uses: vulsio/vuls-data-db/.github/actions/go-install@main
+        uses: $/.github/actions/go-install
         with:
           package: "github.com/MaineK00n/vuls2/cmd/vuls@${{ steps.config.outputs.vuls2 }}"
 
