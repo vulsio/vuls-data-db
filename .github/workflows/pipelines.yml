@@ -110,8 +110,12 @@ jobs:
 
             | (if $schedule != "" then [$tiers[$schedule] // error("no tier runs on \"\($schedule)\"")]
                else [$requested | splits("\\s+") | select(. != "")] end) as $words
+            | if $words == [] then error("no source or tier given") else . end
             | ($words - map(.name, .every)) as $unknown
             | if $unknown != [] then error("neither a source nor a tier in sources.json: \($unknown | join(", "))") else . end
+            | [.[] | select(active | not) | .name] as $inactive
+            | [$words[] | select(IN($inactive[]))] as $idle
+            | if $idle != [] then error("no pipeline runs \($idle | join(", ")): it is frozen and nothing extracts it") else . end
 
             | . as $all
             | map(select(active and .in == null) | .name as $name | [$all[] | select(.in == $name)] as $with
