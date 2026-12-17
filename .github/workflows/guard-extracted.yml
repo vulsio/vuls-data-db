@@ -362,7 +362,9 @@ jobs:
         env:
           NAME: ${{ inputs.name }}
         run: |
-          echo "${NAME} has \"diff\": false in db-guard.json; built at the extracted head and approved without a diff" | tee -a "$GITHUB_STEP_SUMMARY"
+          # To the log only, as a guard that passes writes nothing to the
+          # job summary either.
+          echo "${NAME} has \"diff\": false in db-guard.json; built at the extracted head and approved without a diff"
 
       - name: Run diff guard
         id: diff_guard
@@ -529,7 +531,9 @@ jobs:
             git add "${LOCK}"
             git commit --quiet -m "guard: ${NAME} ${BASE_COMMIT:0:12}..${HEAD_COMMIT:0:12} (${DB})" -m "Approved by the per-source guard: ${RUN_URL}"
             if git push --quiet origin "HEAD:${branch}"; then
-              echo "${LOCK}: ${NAME} ${BASE_COMMIT} -> ${HEAD_COMMIT}" | tee -a "$GITHUB_STEP_SUMMARY"
+              # To the log only: a move is what a pass ordinarily does, and
+              # the lock repository's commit records it with this run.
+              echo "${LOCK}: ${NAME} ${BASE_COMMIT} -> ${HEAD_COMMIT}"
               exit 0
             fi
             echo "push rejected (attempt ${attempt}); refetching"

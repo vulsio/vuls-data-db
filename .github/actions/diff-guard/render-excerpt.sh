@@ -6,9 +6,10 @@
 # Usage: render-excerpt.sh <report.md> <head_n>
 #
 # Output: a short visible excerpt — the report's overall `**Result**`
-# line plus the FAIL rows of its `## Summary` table — followed by the
-# full report (first <head_n> lines) collapsed into <details>. A
-# missing/empty report renders a placeholder line instead.
+# line plus the FAIL rows of its `## Summary` table, read by excerpt.awk
+# next to this script — followed by the full report (first <head_n>
+# lines) collapsed into <details>. A missing/empty report renders a
+# placeholder line instead.
 #
 # The excerpt relies on the vuls2 report format (see "Step-summary
 # layout strategy" in action.yml): `**Result**` is emitted inside
@@ -37,16 +38,7 @@ if [ ! -s "$report" ]; then
   exit 0
 fi
 
-excerpt=$(awk '
-  /^## Summary$/ { s = 1; next }
-  /^## /         { if (s) exit; next }
-  !s             { next }
-  /^\*\*Result\*\*/ { print; print ""; next }
-  /^\|/ {
-    if (h < 2) { hdr[h++] = $0 }
-    else if (/\*\*FAIL\*\*/) { if (!p) { print hdr[0]; print hdr[1]; p = 1 }; print }
-  }
-' "$report")
+excerpt=$(awk -f "$(dirname -- "${BASH_SOURCE[0]}")/excerpt.awk" "$report")
 if [ -n "$excerpt" ]; then
   printf '%s\n' "$excerpt"
 else

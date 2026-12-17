@@ -2,8 +2,9 @@ name: diff-guard
 description: |
   Compare a freshly built vuls.db against a baseline, pulled from a container
   registry or (baseline_db) already on disk. Runs `vuls diff detection` (against two vuls0 binaries: master HEAD
-  and a pinned older commit) and `vuls diff db`, emitting step summaries and
-  failing the job if any check exceeds its configured thresholds.
+  and a pinned older commit) and `vuls diff db`, and fails the job if any
+  check exceeds its configured thresholds. It writes to the job summary
+  only when a check did not pass.
 
   Thresholds are per change axis, each judged against its own threshold
   for every (target, data source) pair: `vuls diff db` judges the added,
@@ -28,7 +29,20 @@ description: |
        already established detection stability.
 
   Step-summary layout strategy:
-    The job summary is rendered in step order, so the aggregate
+    A guard whose checks all pass writes nothing to the job summary:
+    Extract All runs one for every source, and their summaries buried the
+    sources that failed. The steps below write their parts to a file
+    ($DIFF_GUARD_SUMMARY) instead, and the aggregate step copies it into
+    the job summary when a check did not pass, and prints to the log what
+    failed (each check's FAIL rows), which is what the Failure Report's
+    annotation of the job shows. The reports are in the log of their
+    steps either way. The parts thus make one Markdown document, where
+    GitHub renders the summary of each step on its own, so each section
+    starts with a blank line: after the `</details>` the part before it
+    ends with, a `---` or `## ...` line would be read as more of that
+    HTML block and shown as plain text.
+
+    The summary is written in step order, so the aggregate
     "Diff guard summary" table unavoidably comes last. To keep it visible
     without scrolling, everything above it is kept short: binary/fixture
     metadata blocks are collapsed into <details>, and each diff section
@@ -43,8 +57,10 @@ description: |
     continue rather than aborting the job. A final aggregation step reads
     those outputs, prints a summary table, and fails the job if any check
     tripped its threshold. This guarantees that one failing check does not
-    hide the signals from the others — when triage is needed the step
-    summary always contains all three diffs.
+    hide the signals from the others — when a check fails, the job summary
+    holds all three diffs. The aggregate step is what writes it, so a job
+    that stops before that step (a failed install, a cancel) leaves them
+    in the log only.
 
     To make this guarantee robust, each diff step keeps `set +e` in
     effect for the *entire* step (rather than re-enabling `set -e` after
@@ -205,7 +221,10 @@ runs:
         # `vuls diff ...` alongside the vuls0 binaries recorded below.
         # Collapsed (like every metadata block below) so the aggregate
         # "Diff guard summary" table at the bottom stays within the first
-        # screen of the job summary. See "Step-summary layout strategy".
+        # screen of the job summary. See "Step-summary layout strategy"
+        # for the file the steps write it to.
+        echo "DIFF_GUARD_SUMMARY=${RUNNER_TEMP}/diff-guard-summary.md" >> "$GITHUB_ENV"
+        DIFF_GUARD_SUMMARY="${RUNNER_TEMP}/diff-guard-summary.md"
         {
           echo "<details><summary>vuls (vuls2) driving diff checks</summary>"
           echo ""
@@ -214,7 +233,7 @@ runs:
           echo '```'
           echo ""
           echo "</details>"
-        } >> "$GITHUB_STEP_SUMMARY"
+        } > "$DIFF_GUARD_SUMMARY"
 
     - name: Fetch baseline vuls.db
       shell: bash
@@ -258,7 +277,7 @@ runs:
           echo '```'
           echo ""
           echo "</details>"
-        } >> "$GITHUB_STEP_SUMMARY"
+        } >> "$DIFF_GUARD_SUMMARY"
 
     # Pin vulsio/integration to a specific commit so scan-result fixtures used
     # by `vuls diff detection` do not change independently of this repo.
@@ -303,7 +322,7 @@ runs:
           echo "- vulsio/integration @ \`${integration_sha}\`"
           echo ""
           echo "</details>"
-        } >> "$GITHUB_STEP_SUMMARY"
+        } >> "$DIFF_GUARD_SUMMARY"
 
     # Centralizes the multi-line threshold / override input parsing for
     # all three diff steps below. Rule: `awk 'NF'` drops
@@ -362,8 +381,8 @@ runs:
         set -o pipefail
 
         if [ -z "$(ls -A ./scan-results)" ]; then
-          echo "---" >> "$GITHUB_STEP_SUMMARY"
-          echo "## Diff detection (vuls0 master HEAD) — skipped (no fixtures)" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
+          echo "## Diff detection (vuls0 master HEAD) — skipped (no fixtures)" >> "$DIFF_GUARD_SUMMARY"
           echo "rc=skip" >> "$GITHUB_OUTPUT"
           exit 0
         fi
@@ -382,12 +401,12 @@ runs:
           | tee ./diff-detection-report.md
         rc=$?
 
-        echo "---" >> "$GITHUB_STEP_SUMMARY"
-        echo "## Diff detection (vuls0 master HEAD) — rc=${rc}" >> "$GITHUB_STEP_SUMMARY"
+        printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
+        echo "## Diff detection (vuls0 master HEAD) — rc=${rc}" >> "$DIFF_GUARD_SUMMARY"
         # Excerpt (Result line + FAIL rows) with the full report collapsed
         # into <details>; rendering is shared with the other two diff
         # steps via render-excerpt.sh (see its header comment).
-        bash "${GITHUB_ACTION_PATH}/render-excerpt.sh" ./diff-detection-report.md 100 >> "$GITHUB_STEP_SUMMARY"
+        bash "${GITHUB_ACTION_PATH}/render-excerpt.sh" ./diff-detection-report.md 100 >> "$DIFF_GUARD_SUMMARY"
         # Defer failure: final "Aggregate diff results" step exits non-zero
         # if any diff tripped its threshold, so that all three diffs always
         # run and their summaries are available for triage.
@@ -417,7 +436,7 @@ runs:
           echo '```'
           echo ""
           echo "</details>"
-        } >> "$GITHUB_STEP_SUMMARY"
+        } >> "$DIFF_GUARD_SUMMARY"
 
     - name: Prepare scan results for older-binary check (drop families unsupported by older vuls0)
       shell: bash
@@ -457,8 +476,8 @@ runs:
         set -o pipefail
 
         if [ -z "$(ls -A ./scan-results-old)" ]; then
-          echo "---" >> "$GITHUB_STEP_SUMMARY"
-          echo "## Diff detection (older pinned vuls0 @${VULS0_OLD_REF:0:7}) — skipped (no fixtures)" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
+          echo "## Diff detection (older pinned vuls0 @${VULS0_OLD_REF:0:7}) — skipped (no fixtures)" >> "$DIFF_GUARD_SUMMARY"
           echo "rc=skip" >> "$GITHUB_OUTPUT"
           exit 0
         fi
@@ -475,10 +494,10 @@ runs:
           | tee ./diff-detection-old-report.md
         rc=$?
 
-        echo "---" >> "$GITHUB_STEP_SUMMARY"
-        echo "## Diff detection (older pinned vuls0 @${VULS0_OLD_REF:0:7}) — rc=${rc}" >> "$GITHUB_STEP_SUMMARY"
+        printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
+        echo "## Diff detection (older pinned vuls0 @${VULS0_OLD_REF:0:7}) — rc=${rc}" >> "$DIFF_GUARD_SUMMARY"
         # Shared excerpt rendering; see render-excerpt.sh.
-        bash "${GITHUB_ACTION_PATH}/render-excerpt.sh" ./diff-detection-old-report.md 100 >> "$GITHUB_STEP_SUMMARY"
+        bash "${GITHUB_ACTION_PATH}/render-excerpt.sh" ./diff-detection-old-report.md 100 >> "$DIFF_GUARD_SUMMARY"
         # Defer failure to "Aggregate diff results" step. See note above.
         echo "rc=${rc}" >> "$GITHUB_OUTPUT"
 
@@ -505,10 +524,10 @@ runs:
           | tee ./diff-report.md
         rc=$?
 
-        echo "---" >> "$GITHUB_STEP_SUMMARY"
-        echo "## Diff vuls.db — rc=${rc}" >> "$GITHUB_STEP_SUMMARY"
+        printf '\n---\n' >> "$DIFF_GUARD_SUMMARY"
+        echo "## Diff vuls.db — rc=${rc}" >> "$DIFF_GUARD_SUMMARY"
         # Shared excerpt rendering; see render-excerpt.sh.
-        bash "${GITHUB_ACTION_PATH}/render-excerpt.sh" ./diff-report.md 300 >> "$GITHUB_STEP_SUMMARY"
+        bash "${GITHUB_ACTION_PATH}/render-excerpt.sh" ./diff-report.md 300 >> "$DIFF_GUARD_SUMMARY"
         # Defer failure to "Aggregate diff results" step. See note above.
         echo "rc=${rc}" >> "$GITHUB_OUTPUT"
 
@@ -516,7 +535,8 @@ runs:
     # Exit-code policy. In short: every diff step has run by now and
     # written its rc (or left it MISSING if killed before recording).
     # This step turns the three rc values into a summary table and a
-    # single exit code (first non-zero in step order).
+    # single exit code (first non-zero in step order), and when a check
+    # did not pass, writes the guard's summary and prints what failed.
     - name: Aggregate diff results
       id: aggregate
       shell: bash
@@ -543,11 +563,14 @@ runs:
         # threshold and for an error alike, so a failed check's verdict is
         # read from its report: the `**Result**` line is written only once
         # the diff is computed.
+        fail_verdict() { # <report>
+          grep -q '^\*\*Result\*\*: \*\*FAIL\*\*' "$1" 2> /dev/null
+        }
         judged() { # <rc> <report>
           case "$1" in
             "")           return 1 ;;
             "0" | "skip") return 0 ;;
-            *)            grep -q '^\*\*Result\*\*: \*\*FAIL\*\*' "$2" 2> /dev/null ;;
+            *)            fail_verdict "$2" ;;
           esac
         }
         if judged "${RC_DETECTION_MASTER}" ./diff-detection-report.md \
@@ -559,17 +582,6 @@ runs:
         rc_master_disp="${RC_DETECTION_MASTER:-?}"
         rc_old_disp="${RC_DETECTION_OLD:-?}"
         rc_db_disp="${RC_DB:-?}"
-
-        {
-          echo "---"
-          echo "## Diff guard summary"
-          echo ""
-          echo "| Check | rc | Status |"
-          echo "| --- | --- | --- |"
-          echo "| Diff detection (vuls0 master HEAD) | ${rc_master_disp} | ${label_master} |"
-          echo "| Diff detection (older pinned vuls0) | ${rc_old_disp} | ${label_old} |"
-          echo "| Diff vuls.db | ${rc_db_disp} | ${label_db} |"
-        } >> "$GITHUB_STEP_SUMMARY"
 
         # Map a non-zero recorded rc to the action's exit code:
         # numeric 1..255 → pass through, anything else (empty MISSING,
@@ -583,9 +595,56 @@ runs:
           esac
         }
 
+        # What a check found, for the log and for the Failure Report, which
+        # annotates the failed job with what this step prints before it
+        # fails: the FAIL rows of the check's report under its table's
+        # header, each line led by the check, or that the check reached
+        # no verdict. A FAIL report with no FAIL row in its Summary (a
+        # report layout this does not know) gets a line saying so, as
+        # render-excerpt.sh does. A check without an rc (MISSING) is read
+        # from its report too: its step can stop after writing the report.
+        fail_rows() { # <check> <rc> <report>
+          case "$2" in
+            "0" | "skip") ;;
+            *)
+              if fail_verdict "$3"; then
+                local rows
+                rows=$(awk -v rows_only=1 -v prefix="$1: " -f "${GITHUB_ACTION_PATH}/excerpt.awk" "$3") || :
+                printf '%s\n' "${rows:-$1: FAIL, but no FAIL row was found in its Summary (see its step)}"
+              else
+                echo "$1: no verdict (see its step)"
+              fi
+              ;;
+          esac
+        }
+
+        # The job summary gets this guard only when a check did not pass
+        # (see "Step-summary layout strategy"): the parts the steps wrote,
+        # then this table. It is written after the log lines, so an error
+        # from the write comes after the rows in the Failure Report's
+        # annotation, and a failure to write it leaves the exit code and
+        # `completed` as they are.
         for rc in "${RC_DETECTION_MASTER}" "${RC_DETECTION_OLD}" "${RC_DB}"; do
           if [ "$rc" != "0" ] && [ "$rc" != "skip" ]; then
-            echo "diff guard failed: detection(master)=${rc_master_disp} detection(old)=${rc_old_disp} db=${rc_db_disp}" >&2
+            {
+              echo "diff guard failed: detection(master)=${rc_master_disp} detection(old)=${rc_old_disp} db=${rc_db_disp}"
+              fail_rows "detection(master)" "${RC_DETECTION_MASTER}" ./diff-detection-report.md
+              fail_rows "detection(old)" "${RC_DETECTION_OLD}" ./diff-detection-old-report.md
+              fail_rows "db" "${RC_DB}" ./diff-report.md
+            } >&2
+            {
+              cat "$DIFF_GUARD_SUMMARY"
+              echo ""
+              echo "---"
+              echo "## Diff guard summary"
+              echo ""
+              echo "| Check | rc | Status |"
+              echo "| --- | --- | --- |"
+              echo "| Diff detection (vuls0 master HEAD) | ${rc_master_disp} | ${label_master} |"
+              echo "| Diff detection (older pinned vuls0) | ${rc_old_disp} | ${label_old} |"
+              echo "| Diff vuls.db | ${rc_db_disp} | ${label_db} |"
+            } >> "$GITHUB_STEP_SUMMARY" || :
             exit "$(pick_exit "$rc")"
           fi
         done
+        echo "Every check passed; the reports are in the log of their steps, and nothing goes to the job summary"
