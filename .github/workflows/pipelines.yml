@@ -36,7 +36,10 @@ on:
     # One cron per tier, told apart by the minute; TIERS in the plan job maps
     # each back to its tier.
     - cron: "10 */2 * * *"
-    - cron: "40 */6 * * *"
+    # The 6 h tier runs in the hours between the 12 h runs: those take about
+    # 55 job-hours of fetch and keep nearly all of the org's concurrent jobs
+    # busy for about 2 h, and most of the sources in the DB locks are 6 h.
+    - cron: "40 3,9,15,21 * * *"
     - cron: "20 */12 * * *"
   workflow_dispatch:
     inputs:
@@ -74,7 +77,7 @@ jobs:
           TIERS: |
             {
               "10 */2 * * *": "2h",
-              "40 */6 * * *": "6h",
+              "40 3,9,15,21 * * *": "6h",
               "20 */12 * * *": "12h"
             }
           SCHEDULE: ${{ github.event.schedule }}
