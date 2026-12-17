@@ -67,6 +67,18 @@ jobs:
       commit: ${{ steps.head.outputs.commit }}
     runs-on: ubuntu-latest
     steps:
+      # The dispatch input is free text, and the steps below put it in their
+      # scripts: check it first.
+      - name: Check sources.json extracts the source on this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "repos/${{ github.repository }}/contents/.github/workflows/sources.json?ref=${{ github.sha }}" \
+            | jq -e --arg target "${TARGET}" --arg branch "${BRANCH}" 'any(.[]; .name == $target and ([.extract[]?] | index($branch)) != null)' > /dev/null \
+            || { echo "::error::sources.json does not extract the target on the branch"; exit 1; }
+
       - name: Maximize build space
         uses: AdityaGarg8/remove-unwanted-software@90e01b21170618765a73370fcc3abbd1684a7793 # v5
         with:

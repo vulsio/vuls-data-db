@@ -28,8 +28,29 @@ defaults:
     shell: bash
 
 jobs:
+  # Only a raw repository the pipelines archive: an extracted one is truncated
+  # instead (truncate.yml), as the DB locks name its commits in the live tag,
+  # and epss is archived by year (archive-epss.yml), in tags this one's
+  # numbers would collide with. The dispatch input is free text, so check it
+  # first, before any script reads it.
+  check-tag:
+    name: Check the tag is a raw repository archived by size
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the tag is a raw repository archived by size
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh api -H "Accept: application/vnd.github.raw" "repos/${{ github.repository }}/contents/.github/workflows/sources.json?ref=${{ github.sha }}" \
+            | jq -e --arg tag "${TAG}" 'any(.[]; "vuls-data-raw-\(.name)" == $tag and ((.fetch // "main") | IN("frozen", "none") | not) and .archive != false)' > /dev/null \
+            || { echo "::error::the tag is not a raw repository that sources.json archives by size"; exit 1; }
+
   check:
     name: Check Layer Size
+    needs: [check-tag]
     uses: ./.github/workflows/check-layer-size.yml
     with:
       repository: ${{ github.repository }}
@@ -46,20 +67,6 @@ jobs:
     needs: [check]
     if: ${{ needs.check.outputs.exceeded == 'true' }}
     steps:
-      # Only a raw repository the pipelines archive: an extracted one is
-      # truncated instead (truncate.yml), as the DB locks name its commits in
-      # the live tag, and epss is archived by year (archive-epss.yml), in tags
-      # this one's numbers would collide with. The dispatch input is free
-      # text, so check it here.
-      - name: Check the tag is a raw repository archived by size
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          gh api -H "Accept: application/vnd.github.raw" "repos/${{ github.repository }}/contents/.github/workflows/sources.json?ref=${{ github.sha }}" \
-            | jq -e --arg tag "${TAG}" 'any(.[]; "vuls-data-raw-\(.name)" == $tag and ((.fetch // "main") | IN("frozen", "none") | not) and .archive != false)' > /dev/null \
-            || { echo "::error::${TAG} is not a raw repository that sources.json archives by size"; exit 1; }
-
       - name: Maximize build space
         uses: AdityaGarg8/remove-unwanted-software@90e01b21170618765a73370fcc3abbd1684a7793 # v5
         with:

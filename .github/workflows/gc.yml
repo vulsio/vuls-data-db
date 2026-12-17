@@ -62,6 +62,23 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
+      # The dispatch inputs are free text, and the steps below put them in
+      # their scripts: check them first. The tag can be one of the archive or
+      # backup repository's, so only its characters are checked here.
+      - name: Check the inputs
+        env:
+          TAG: ${{ inputs.tag }}
+          WINDOW_MEMORY: ${{ inputs.pack-windowMemory }}
+        run: |
+          if [[ ! "${TAG}" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+            echo "::error::the tag is not a tag name"
+            exit 1
+          fi
+          if [[ ! "${WINDOW_MEMORY}" =~ ^[0-9]+[kmg]?$ ]]; then
+            echo "::error::pack-windowMemory is not a size"
+            exit 1
+          fi
+
       - name: Maximize build space
         uses: AdityaGarg8/remove-unwanted-software@90e01b21170618765a73370fcc3abbd1684a7793 # v5
         with:

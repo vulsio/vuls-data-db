@@ -34,22 +34,25 @@ defaults:
     shell: bash
 
 jobs:
-  # A raw repository's history goes to vuls-data-db-archive (archive.yml)
-  # instead; truncating it would drop that history, and the Git GC before
-  # would push it outside its pipeline's lock. The dispatch input is free
-  # text, so check it first.
+  # Only an extracted repository the pipelines truncate: a raw repository's
+  # history goes to vuls-data-db-archive (archive.yml) instead, truncating it
+  # would drop that history, and the Git GC before would push it outside its
+  # pipeline's lock. The dispatch input is free text, so check it first,
+  # before any script reads it.
   check-tag:
     name: Check the tag is an extracted repository
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Check the tag is an extracted repository
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          if [[ "${TAG}" != vuls-data-extracted-* ]]; then
-            echo "::error::${TAG} is not a vuls-data-extracted repository"
-            exit 1
-          fi
+          gh api -H "Accept: application/vnd.github.raw" "repos/${{ github.repository }}/contents/.github/workflows/sources.json?ref=${{ github.sha }}" \
+            | jq -e --arg tag "${TAG}" 'any(.[]; ((.extract | type) == "array" and "vuls-data-extracted-\(.name)" == $tag) or (.rhel == true and "vuls-data-extracted-\(.name)-rhel" == $tag))' > /dev/null \
+            || { echo "::error::the tag is not an extracted repository that sources.json extracts"; exit 1; }
 
   check-before-gc:
     name: Check Layer Size before Git GC
