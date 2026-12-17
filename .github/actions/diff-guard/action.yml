@@ -599,14 +599,18 @@ runs:
         # annotates the failed job with what this step prints before it
         # fails: the FAIL rows of the check's report under its table's
         # header, each line led by the check, or that the check reached
-        # no verdict. A check without an rc (MISSING) is read from its
-        # report too: its step can stop after writing the report.
+        # no verdict. A FAIL report with no FAIL row in its Summary (a
+        # report layout this does not know) gets a line saying so, as
+        # render-excerpt.sh does. A check without an rc (MISSING) is read
+        # from its report too: its step can stop after writing the report.
         fail_rows() { # <check> <rc> <report>
           case "$2" in
             "0" | "skip") ;;
             *)
               if fail_verdict "$3"; then
-                awk -v rows_only=1 -v prefix="$1: " -f "${GITHUB_ACTION_PATH}/excerpt.awk" "$3" || :
+                local rows
+                rows=$(awk -v rows_only=1 -v prefix="$1: " -f "${GITHUB_ACTION_PATH}/excerpt.awk" "$3") || :
+                printf '%s\n' "${rows:-$1: FAIL, but no FAIL row was found in its Summary (see its step)}"
               else
                 echo "$1: no verdict (see its step)"
               fi
@@ -616,10 +620,18 @@ runs:
 
         # The job summary gets this guard only when a check did not pass
         # (see "Step-summary layout strategy"): the parts the steps wrote,
-        # then this table. A failure to write it leaves the exit code and
+        # then this table. It is written after the log lines, so an error
+        # from the write comes after the rows in the Failure Report's
+        # annotation, and a failure to write it leaves the exit code and
         # `completed` as they are.
         for rc in "${RC_DETECTION_MASTER}" "${RC_DETECTION_OLD}" "${RC_DB}"; do
           if [ "$rc" != "0" ] && [ "$rc" != "skip" ]; then
+            {
+              echo "diff guard failed: detection(master)=${rc_master_disp} detection(old)=${rc_old_disp} db=${rc_db_disp}"
+              fail_rows "detection(master)" "${RC_DETECTION_MASTER}" ./diff-detection-report.md
+              fail_rows "detection(old)" "${RC_DETECTION_OLD}" ./diff-detection-old-report.md
+              fail_rows "db" "${RC_DB}" ./diff-report.md
+            } >&2
             {
               cat "$DIFF_GUARD_SUMMARY"
               echo ""
@@ -632,12 +644,6 @@ runs:
               echo "| Diff detection (older pinned vuls0) | ${rc_old_disp} | ${label_old} |"
               echo "| Diff vuls.db | ${rc_db_disp} | ${label_db} |"
             } >> "$GITHUB_STEP_SUMMARY" || :
-            {
-              echo "diff guard failed: detection(master)=${rc_master_disp} detection(old)=${rc_old_disp} db=${rc_db_disp}"
-              fail_rows "detection(master)" "${RC_DETECTION_MASTER}" ./diff-detection-report.md
-              fail_rows "detection(old)" "${RC_DETECTION_OLD}" ./diff-detection-old-report.md
-              fail_rows "db" "${RC_DB}" ./diff-report.md
-            } >&2
             exit "$(pick_exit "$rc")"
           fi
         done
