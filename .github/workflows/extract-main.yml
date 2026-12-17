@@ -174,6 +174,10 @@ jobs:
       cancel-in-progress: false
     outputs:
       commit: ${{ steps.head.outputs.commit }}
+      # The result the step writes, or its outcome when it failed without
+      # writing one (see the step).
+      unconverted: ${{ steps.unconverted.outputs.result || steps.unconverted.outcome }}
+      unconverted-message: ${{ steps.unconverted.outputs.message }}
     runs-on: ubuntu-latest
     steps:
       - name: Maximize build space
@@ -260,6 +264,132 @@ jobs:
       - name: Record the extracted head
         id: head
         run: echo "commit=$(git -C ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }} rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # An extractor keeps what it cannot convert as an unconverted criterion
+      # with the reason why, rather than failing the extract on it, so that
+      # one product it does not know holds back nothing else. The check fails
+      # on the criteria the extractor has to be fixed for: a product it does
+      # not know, a version it cannot parse, a criterion without a reason.
+      #
+      # It runs after the push, and its failure is the unconverted job's to
+      # report, at every extract until the extractor is fixed. A failure the
+      # step reports, it writes as its result and ends without an error, so
+      # that the job's page carries the unconverted job's annotation alone; a
+      # failure it does not (a crash, the step's timeout) is its outcome. With
+      # continue-on-error, a failure of the check leaves this job's end as it
+      # would be without it; a runner lost or a run cancelled while it runs
+      # does not, as in any step after the push. The guard, which needs this
+      # job, and the extracts and GC that wait on its concurrency group still
+      # wait for the check's run time, which the timeouts bound: a tree of
+      # 100,000 data files takes about 5 seconds.
+      - name: Check unconverted criteria
+        id: unconverted
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          REPO: ghcr.io/${{ github.repository }}/vuls-data-extracted-${{ inputs.target }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+
+          # vuls-data-update of main has no check until nightly with it is
+          # merged into main, so main goes unchecked until then. nightly has
+          # it, so a nightly without it fails rather than passing unchecked.
+          # TODO: once main has it, drop the probe, so that both fail.
+          help="$(vuls-data-update check --help 2>/dev/null || true)"
+          if ! grep -qE '^[[:space:]]+unconverted[[:space:]]' <<< "$help"; then
+            if [[ "$BRANCH" == nightly ]]; then
+              {
+                echo "message=vuls-data-update@${BRANCH} does not list check unconverted"
+                echo "result=failure"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "vuls-data-update@${BRANCH} does not list check unconverted; not checked"
+            exit 0
+          fi
+
+          report="$(mktemp)"
+          errors="$(mktemp)"
+          rc=0
+          timeout 20m vuls-data-update check unconverted "$REPO" > "$report" 2> "$errors" || rc=$?
+
+          # The report and the errors hold the vendor's text, in which the
+          # runner would take a "##[...]" anywhere in a line for a workflow
+          # command, so they are printed with commands stopped: both to
+          # stdout, so that nothing of them comes after the resume.
+          token="$(cat /proc/sys/kernel/random/uuid)"
+          echo "::stop-commands::${token}"
+          cat "$report"
+          if ((rc != 0)); then
+            cat "$errors"
+          fi
+          # On its own line, even after output that a kill cut off mid-line.
+          printf '\n::%s::\n' "$token"
+
+          if ((rc == 0)); then
+            exit 0
+          fi
+
+          # Only a check that failed writes to the job summary, as only a
+          # guard that failed does: the page of a run of every source would
+          # otherwise carry a report for each. The runner drops a step's
+          # summary over 1 MiB.
+          head -c 1000000 "$report" >> "$GITHUB_STEP_SUMMARY"
+
+          case "$rc" in
+            1)
+              # The command prints its error with %+v: its messages,
+              # innermost first, each followed by its stack (a function line,
+              # then a file line indented by a tab). Joined outermost first,
+              # the messages are the error on one line, as %v gives it: the
+              # criteria to fix, or why the check could not run and on which
+              # file.
+              message="$(awk '
+                { line[NR] = $0 }
+                END {
+                  for (i = NR; i >= 1; i--) {
+                    if (line[i] == "" || line[i] ~ /^\t/ || (i < NR && line[i + 1] ~ /^\t/)) continue
+                    out = out == "" ? line[i] : out ": " line[i]
+                  }
+                  print out
+                }' "$errors")"
+              ;;
+            124)
+              message="check unconverted timed out after 20 minutes"
+              ;;
+            *)
+              # Not an error the command returned (a panic exits 2): its
+              # first line says what happened.
+              message="$(grep -m 1 . "$errors" || true)"
+              ;;
+          esac
+          {
+            echo "message=${message:-check unconverted failed with exit code ${rc}}"
+            echo "result=failure"
+          } >> "$GITHUB_OUTPUT"
+
+  unconverted:
+    name: unconverted ${{ inputs.target }}@${{ inputs.branch }}
+    needs: extract
+    if: ${{ needs.extract.outputs.unconverted == 'failure' }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail on the unconverted criteria to fix
+        env:
+          TARGET: ${{ inputs.target }}
+          BRANCH: ${{ inputs.branch }}
+          MESSAGE: ${{ needs.extract.outputs.unconverted-message }}
+        run: |
+          # A workflow command is one line, so %, CR and LF are escaped, as
+          # action-run-summary.yml escapes them.
+          message="${MESSAGE:-check unconverted failed}"
+          message="${message//'%'/%25}"
+          message="${message//$'\r'/%0D}"
+          message="${message//$'\n'/%0A}"
+          echo "::error::vuls-data-extracted-${TARGET}@${BRANCH}: ${message} (see the step Check unconverted criteria of the extract job)"
+          exit 1
 
   guard:
     name: guard ${{ inputs.target }}@${{ inputs.branch }}
