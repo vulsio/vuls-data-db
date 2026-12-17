@@ -16,10 +16,6 @@ on:
       branch:
         required: true
         type: string
-      reads:
-        description: Other raw sources the extractor takes after the target's own, space-separated
-        required: true
-        type: string
     secrets:
       LOCK_DEPLOY_KEY:
         description: Deploy key of the lock repository, for the guard (see guard-extracted.yml).
@@ -40,11 +36,6 @@ on:
         options:
           - main
           - nightly
-      reads:
-        description: Other raw sources the extractor takes after the target's own, space-separated
-        required: true
-        default: redhat-repository-to-cpe
-        type: string
 
 permissions: {}
 
@@ -58,7 +49,6 @@ jobs:
     with:
       target: ${{ inputs.target }}
       branch: ${{ inputs.branch }}
-      reads: ${{ inputs.reads }}
     secrets:
       LOCK_DEPLOY_KEY: ${{ secrets.LOCK_DEPLOY_KEY }}
 

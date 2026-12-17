@@ -11,16 +11,6 @@ on:
       branch:
         required: true
         type: string
-      raw:
-        description: Whether the target has a vuls-data-raw repository to extract from
-        required: false
-        type: boolean
-        default: true
-      reads:
-        description: Other raw sources the extractor takes after the target's own, space-separated
-        required: false
-        type: string
-        default: ""
     secrets:
       LOCK_DEPLOY_KEY:
         description: Deploy key of the lock repository, for the guard (see guard-extracted.yml).
@@ -37,15 +27,6 @@ on:
         options:
           - main
           - nightly
-      raw:
-        description: Whether the target has a vuls-data-raw repository to extract from
-        required: true
-        default: true
-        type: boolean
-      reads:
-        description: "Other raw sources the extractor takes, as \"reads\" in sources.json lists them, space-separated"
-        required: false
-        type: string
 
 permissions: {}
 
@@ -69,15 +50,24 @@ jobs:
     steps:
       # The dispatch input is free text, and the steps below put it in their
       # scripts: check it first.
+      # What to extract from comes from the same entry: the source's own raw
+      # repository unless it has none ("fetch": "none"), then the ones in its
+      # "reads".
       - name: Check sources.json extracts the source on this branch
+        id: source
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ inputs.target }}
           BRANCH: ${{ inputs.branch }}
         run: |
-          gh api -H "Accept: application/vnd.github.raw" "repos/${{ github.repository }}/contents/.github/workflows/sources.json?ref=${{ github.sha }}" \
-            | jq -e --arg target "${TARGET}" --arg branch "${BRANCH}" 'any(.[]; .name == $target and ([.extract[]?] | index($branch)) != null)' > /dev/null \
-            || { echo "::error::sources.json does not extract the target on the branch"; exit 1; }
+          entry=$(gh api -H "Accept: application/vnd.github.raw" "repos/${{ github.repository }}/contents/.github/workflows/sources.json?ref=${{ github.sha }}" \
+            | jq -c --arg target "${TARGET}" --arg branch "${BRANCH}" 'first(.[] | select(.name == $target and ([.extract[]?] | index($branch)) != null)) // empty')
+          if [[ -z "${entry}" ]]; then
+            echo "::error::sources.json does not extract the target on the branch"
+            exit 1
+          fi
+          echo "raw=$(jq -r '(.fetch // "main") != "none"' <<< "${entry}")" >> "$GITHUB_OUTPUT"
+          echo "reads=$(jq -r '.reads // [] | join(" ")' <<< "${entry}")" >> "$GITHUB_OUTPUT"
 
       - name: Maximize build space
         uses: AdityaGarg8/remove-unwanted-software@90e01b21170618765a73370fcc3abbd1684a7793 # v5
@@ -116,13 +106,13 @@ jobs:
           package: ./cmd/vuls-data-update
 
       - name: Pull ghcr.io/${{ github.repository }}:vuls-data-raw-${{ inputs.target }}
-        if: ${{ inputs.raw }}
+        if: ${{ steps.source.outputs.raw == 'true' }}
         run: vuls-data-update dotgit pull --dir . --checkout main --restore ghcr.io/${{ github.repository }}:vuls-data-raw-${{ inputs.target }}
 
       - name: Pull the other raw repositories the extractor reads
-        if: ${{ inputs.reads != '' }}
+        if: ${{ steps.source.outputs.reads != '' }}
         env:
-          READS: ${{ inputs.reads }}
+          READS: ${{ steps.source.outputs.reads }}
         run: |
           for name in ${READS}; do
             vuls-data-update dotgit pull --dir . --checkout main --restore ghcr.io/${{ github.repository }}:vuls-data-raw-${name}
@@ -133,8 +123,8 @@ jobs:
 
       - name: Extract
         env:
-          RAW: ${{ inputs.raw }}
-          READS: ${{ inputs.reads }}
+          RAW: ${{ steps.source.outputs.raw }}
+          READS: ${{ steps.source.outputs.reads }}
         run: |
           raws=()
           if [[ "${RAW}" == "true" ]]; then

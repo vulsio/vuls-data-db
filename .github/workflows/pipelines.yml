@@ -130,7 +130,6 @@ jobs:
                 fetch: (.fetch // "main"),
                 main: ([.extract[]?] | index("main") != null),
                 nightly: ([.extract[]?] | index("nightly") != null),
-                reads: (.reads // [] | join(" ")),
                 rhel: (.rhel == true),
                 archive: (fetched and .archive != false and ($fast | not)),
                 truncate: ($fast | not),

@@ -244,8 +244,6 @@ jobs:
     with:
       target: ${{ fromJSON(inputs.source).name }}
       branch: nightly
-      raw: ${{ fromJSON(inputs.source).fetch != 'none' }}
-      reads: ${{ fromJSON(inputs.source).reads }}
     # The guard after the extract moves the source in the branch's DB lock;
     # see guard-extracted.yml.
     secrets:
@@ -262,7 +260,6 @@ jobs:
     with:
       target: ${{ fromJSON(inputs.source).name }}
       branch: nightly
-      reads: ${{ fromJSON(inputs.source).reads }}
     # The guard after the extract moves the source in the branch's DB lock;
     # see guard-extracted.yml.
     secrets:
@@ -281,8 +278,6 @@ jobs:
     with:
       target: ${{ fromJSON(inputs.source).name }}
       branch: main
-      raw: ${{ fromJSON(inputs.source).fetch != 'none' }}
-      reads: ${{ fromJSON(inputs.source).reads }}
     # The guard after the extract moves the source in the branch's DB lock;
     # see guard-extracted.yml.
     secrets:
@@ -299,7 +294,6 @@ jobs:
     with:
       target: ${{ fromJSON(inputs.source).name }}
       branch: main
-      reads: ${{ fromJSON(inputs.source).reads }}
     # The guard after the extract moves the source in the branch's DB lock;
     # see guard-extracted.yml.
     secrets:
