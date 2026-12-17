@@ -279,10 +279,9 @@ jobs:
       # continue-on-error, a failure of the check leaves this job's end as it
       # would be without it; a runner lost or a run cancelled while it runs
       # does not, as in any step after the push. The guard, which needs this
-      # job, and the
-      # extracts and GC that wait on its concurrency group still wait for the
-      # check's run time, which the timeouts bound: a tree of 100,000 data
-      # files takes about 5 seconds.
+      # job, and the extracts and GC that wait on its concurrency group still
+      # wait for the check's run time, which the timeouts bound: a tree of
+      # 100,000 data files takes about 5 seconds.
       - name: Check unconverted criteria
         id: unconverted
         continue-on-error: true
@@ -325,7 +324,8 @@ jobs:
           if ((rc != 0)); then
             cat "$errors"
           fi
-          echo "::${token}::"
+          # On its own line, even after output that a kill cut off mid-line.
+          printf '\n::%s::\n' "$token"
 
           if ((rc == 0)); then
             exit 0
@@ -337,23 +337,33 @@ jobs:
           # summary over 1 MiB.
           head -c 1000000 "$report" >> "$GITHUB_STEP_SUMMARY"
 
-          # The error is printed with %+v: its messages, innermost first, each
-          # followed by its stack (a function line, then a file line indented
-          # by a tab). Joined outermost first, the messages are the error on
-          # one line, as %v gives it: the criteria to fix, or why the check
-          # could not run and on which file.
-          message="$(awk '
-            { line[NR] = $0 }
-            END {
-              for (i = NR; i >= 1; i--) {
-                if (line[i] == "" || line[i] ~ /^\t/ || (i < NR && line[i + 1] ~ /^\t/)) continue
-                out = out == "" ? line[i] : out ": " line[i]
-              }
-              print out
-            }' "$errors")"
-          if ((rc == 124)); then
-            message="check unconverted timed out after 20 minutes"
-          fi
+          case "$rc" in
+            1)
+              # The command prints its error with %+v: its messages,
+              # innermost first, each followed by its stack (a function line,
+              # then a file line indented by a tab). Joined outermost first,
+              # the messages are the error on one line, as %v gives it: the
+              # criteria to fix, or why the check could not run and on which
+              # file.
+              message="$(awk '
+                { line[NR] = $0 }
+                END {
+                  for (i = NR; i >= 1; i--) {
+                    if (line[i] == "" || line[i] ~ /^\t/ || (i < NR && line[i + 1] ~ /^\t/)) continue
+                    out = out == "" ? line[i] : out ": " line[i]
+                  }
+                  print out
+                }' "$errors")"
+              ;;
+            124)
+              message="check unconverted timed out after 20 minutes"
+              ;;
+            *)
+              # Not an error the command returned (a panic exits 2): its
+              # first line says what happened.
+              message="$(grep -m 1 . "$errors" || true)"
+              ;;
+          esac
           {
             echo "message=${message:-check unconverted failed with exit code ${rc}}"
             echo "result=failure"
@@ -362,7 +372,7 @@ jobs:
   unconverted:
     name: unconverted ${{ inputs.target }}@${{ inputs.branch }}
     needs: extract
-    if: needs.extract.outputs.unconverted == 'failure'
+    if: ${{ needs.extract.outputs.unconverted == 'failure' }}
     permissions: {}
     runs-on: ubuntu-latest
     steps:
