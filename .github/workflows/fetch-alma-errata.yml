@@ -113,8 +113,25 @@ jobs:
           set -euo pipefail
           dir="ghcr.io/${{ github.repository }}/vuls-data-raw-alma-errata"
 
-          # src[<path>] = the snapshot commit its list block declares.
-          declare -A src
+          # The data is under raw/ in a tree written since the fetcher started
+          # writing what the extractor reads there
+          # (MaineK00n/vuls-data-update#1174), and at the top of the tree
+          # before. The paths here, in the lists included, are relative to where
+          # the data is, which this fetch, the pre-fetch HEAD and each snapshot
+          # can each have on either side of that.
+          to=""
+          if [[ -d "$dir/raw" ]]; then
+            to="raw/"
+          fi
+          datadir() {
+            if [[ "$(git -C "$dir" cat-file -t "$1:raw" 2>/dev/null || true)" == "tree" ]]; then
+              echo "raw/"
+            fi
+          }
+
+          # src[<path>] = the snapshot commit its list block declares;
+          # from[<snapshot>] = where that snapshot holds the data.
+          declare -A src from
           i=1
           while :; do
             snapvar="RESTORE_SNAPSHOT_${i}"
@@ -126,6 +143,7 @@ jobs:
               echo "::error::restore snapshot ${snap} (${snapvar}) is not present in $dir (gc'd out of history?); re-point it at a good commit"
               exit 1
             fi
+            from["$snap"]="$(datadir "$snap")"
             while IFS= read -r line; do
               line="${line//[[:space:]]/}"
               [ -n "$line" ] || continue
@@ -146,10 +164,10 @@ jobs:
               *.json) ;;
               *) continue ;;
             esac
-            [ ! -e "$dir/$rel" ] || continue
+            [ ! -e "$dir/$to$rel" ] || continue
             [ -z "${src[$rel]:-}" ] || continue
             dropped+=("$rel")
-          done < <(git -C "$dir" ls-tree -r --name-only HEAD)
+          done < <(git -C "$dir" ls-tree -r --name-only "HEAD:$(datadir HEAD)")
 
           # One HTML directory index GET per version involved; membership in
           # the index is the still-published oracle. curl -f: an unreachable
@@ -157,7 +175,7 @@ jobs:
           # that parses to zero entries likewise.
           declare -A html versions
           for rel in "${dropped[@]:+"${dropped[@]}"}"; do versions["${rel%%/*}"]=1; done
-          for rel in "${!src[@]}"; do [ -e "$dir/$rel" ] || versions["${rel%%/*}"]=1; done
+          for rel in "${!src[@]}"; do [ -e "$dir/$to$rel" ] || versions["${rel%%/*}"]=1; done
           for v in "${!versions[@]}"; do
             n=0
             while IFS= read -r f; do
@@ -191,7 +209,7 @@ jobs:
 
           restored=0
           for rel in "${!src[@]}"; do
-            if [ -e "$dir/$rel" ]; then
+            if [ -e "$dir/$to$rel" ]; then
               echo "::warning::alma-errata ${rel}: carried by the feed again; remove it from its RESTORE_PATHS_N block."
               continue
             fi
@@ -202,16 +220,17 @@ jobs:
               exit 1
             fi
             snap="${src[$rel]}"
-            if ! git -C "$dir" cat-file -e "${snap}:${rel}" 2>/dev/null; then
+            if ! git -C "$dir" cat-file -e "${snap}:${from[$snap]}${rel}" 2>/dev/null; then
               # Listed under a snapshot that does not carry it: the list is
               # wrong and we cannot keep the dataset complete -> fail, don't
               # commit a silently-incomplete tree.
               echo "::error::alma-errata ${rel}: declared under snapshot ${snap} but absent from it; fix the RESTORE_PATHS_N assignment."
               exit 1
             fi
-            # Restore to both the index and the worktree so the recovered file
-            # is committed even if the later Commit step's staging changes.
-            git -C "$dir" restore --staged --worktree --source="$snap" -- "$rel"
+            # Write the file out and stage it, so the recovered file is
+            # committed even if the later Commit step's staging changes.
+            git -C "$dir" archive --format=tar --prefix="$to" "${snap}:${from[$snap]}" -- "$rel" | tar -x -C "$dir"
+            git -C "$dir" add -- "$to$rel"
             restored=$((restored + 1))
           done
 

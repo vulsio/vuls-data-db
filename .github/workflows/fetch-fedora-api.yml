@@ -192,13 +192,49 @@ jobs:
             echo "::error::no release names in the fedora-release output"
             exit 1
           fi
+          # Every shard fetched since the fetcher wrote under raw/
+          # (MaineK00n/vuls-data-update#1174) holds its data there, so what
+          # each holds in raw/ is moved into the repository's raw/, one level
+          # down. A shard whose fetch failed this run is the one its last run
+          # pushed, which may be from before that and hold its data at the
+          # top. Those are set aside beside the repository and go, after the
+          # rest, under raw/ if another shard brought one, as the extractor
+          # reads raw/ alone once there is one, but never over what the shards
+          # with raw/ put there. Everything is moved, not copied, which would
+          # hold each shard twice on disk, and the entries are found rather
+          # than globbed, as in fetch-msuc.yml.
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-fedora-api"
+          top="${dir}.top"
           while read -r release; do
             vuls-data-update dotgit pull --dir . --checkout "" "ghcr.io/${{ github.repository }}:fedora-data-${release}"
-            if ls "ghcr.io/${{ github.repository }}/fedora-data-${release}/"* >/dev/null 2>&1; then
-              mv "ghcr.io/${{ github.repository }}/fedora-data-${release}/"* "ghcr.io/${{ github.repository }}/vuls-data-raw-fedora-api/"
+            shard="ghcr.io/${{ github.repository }}/fedora-data-${release}"
+            if [[ -d "${shard}/raw" ]]; then
+              mkdir -p "${dir}/raw"
+              find "${shard}/raw" -mindepth 1 -maxdepth 1 -exec mv -t "${dir}/raw" -- {} +
+              find "${shard}" -mindepth 1 -maxdepth 1 ! -name '.*' ! -name raw -exec mv -t "${dir}" -- {} +
+            else
+              mkdir -p "${top}"
+              find "${shard}" -mindepth 1 -maxdepth 1 ! -name '.*' -exec mv -t "${top}" -- {} +
             fi
-            rmdir "ghcr.io/${{ github.repository }}/fedora-data-${release}"
+            rm -rf "${shard}"
           done <<< "${releases}"
+          if [[ -d "${top}" ]]; then
+            to="${dir}"
+            if [[ -d "${dir}/raw" ]]; then
+              to="${dir}/raw"
+            fi
+            # Plain files rather than a pipeline: the step runs without
+            # pipefail, so a scan that failed would go unnoticed, and the rm
+            # below would drop what it did not list.
+            find "${top}" -mindepth 1 -maxdepth 1 -print0 > "${RUNNER_TEMP}/set-aside"
+            while IFS= read -r -d '' p; do
+              if [[ ! -e "${to}/${p##*/}" ]]; then
+                printf '%s\0' "${p}"
+              fi
+            done < "${RUNNER_TEMP}/set-aside" > "${RUNNER_TEMP}/set-aside-moves"
+            xargs -0 -r mv -t "${to}" -- < "${RUNNER_TEMP}/set-aside-moves"
+            rm -rf "${top}"
+          fi
 
       - name: Set Git remote
         run: |

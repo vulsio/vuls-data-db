@@ -76,6 +76,47 @@ jobs:
             exit 1
           fi
 
+      # The fetcher writes what the extractor reads under raw/ since
+      # MaineK00n/vuls-data-update#1174, and the repository held it at its top
+      # before. On the first run that writes raw/, the index still holds the
+      # pre-fetch HEAD at the top, so the restore below would put what this
+      # run did not write back there, beside raw/, where the extractor does not
+      # read it. Move what the index holds at the top under raw/ instead: what
+      # this run did not write then reads as deleted under raw/, and goes back
+      # there. A HEAD with data on both sides, which a run of an older revision
+      # of this workflow would leave once the fetcher writes raw/, is moved the
+      # same way, except where raw/ holds the same path: its copy, the later
+      # one, is kept. What is not data, a README.md or a .claude/, stays at
+      # the top. Plain files rather than process substitution, so a git
+      # command that fails fails the step.
+      - name: Move the index under raw/
+        run: |
+          set -euo pipefail
+
+          dir="ghcr.io/${{ github.repository }}/vuls-data-raw-enisa-euvd-list"
+          if [[ -d "${dir}/raw" ]] && git -C "${dir}" rev-parse --verify -q HEAD > /dev/null && [[ -n "$(git -C "${dir}" ls-tree --name-only HEAD | grep -vxE 'raw|README\.md|\.claude' || true)" ]]; then
+            git -C "${dir}" ls-tree -r -z --name-only HEAD -- raw > "${RUNNER_TEMP}/raw-held"
+            declare -A held
+            while IFS= read -r -d '' p; do
+              held["${p}"]=1
+            done < "${RUNNER_TEMP}/raw-held"
+            git -C "${dir}" ls-tree -r -z HEAD > "${RUNNER_TEMP}/raw-head"
+            while IFS=$'\t' read -r -d '' meta p; do
+              case ${p} in
+                raw/* | README.md | .claude/*) ;;
+                *)
+                  if [[ -n ${held["raw/${p}"]:-} ]]; then
+                    continue
+                  fi
+                  p="raw/${p}"
+                  ;;
+              esac
+              printf '%s\t%s\0' "${meta}" "${p}"
+            done < "${RUNNER_TEMP}/raw-head" > "${RUNNER_TEMP}/raw-index"
+            git -C "${dir}" read-tree --empty
+            git -C "${dir}" update-index -z --index-info < "${RUNNER_TEMP}/raw-index"
+          fi
+
       # Restore on every run. The list is paged by offset and paging takes
       # about two hours, so entries shift between pages while it runs and a
       # run misses some of them even with a single thread. This also keeps

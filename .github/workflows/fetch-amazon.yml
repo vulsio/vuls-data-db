@@ -94,6 +94,13 @@ jobs:
       # snapshot is gone from this tag's history, the step hard-fails --
       # re-point it at a commit that still carries 2022/ rather than restoring
       # nothing.
+      #
+      # RESTORE_PATH is relative to where the data is: raw/ in a tree written
+      # since the fetcher started writing what the extractor reads there
+      # (MaineK00n/vuls-data-update#1174), the top of the tree before. The
+      # snapshot and this fetch can be on either side of that, so the tree is
+      # read from where the snapshot holds the data and written where this
+      # fetch put it.
       - name: Restore the retired Amazon Linux 2022 tree
         env:
           # vuls-data-raw-amazon "update" of 2026-10-14T16:05:37Z, the last
@@ -104,12 +111,17 @@ jobs:
           set -euo pipefail
           dir="ghcr.io/${{ github.repository }}/vuls-data-raw-amazon"
 
+          to=""
+          if [[ -d "${dir}/raw" ]]; then
+            to="raw/"
+          fi
+
           # The dotgit pull leaves the worktree empty and the fetcher no longer
           # writes 2022/ (it only keeps one already on disk), so a populated
           # 2022/ here was on disk before the fetch. Nothing to restore, and no
           # reason to require the snapshot.
-          if [[ -d "${dir}/${RESTORE_PATH}" && -n $(find "${dir}/${RESTORE_PATH}" -type f -print -quit) ]]; then
-            echo "::warning::${RESTORE_PATH}/ was already on disk before the fetch; nothing to restore"
+          if [[ -d "${dir}/${to}${RESTORE_PATH}" && -n $(find "${dir}/${to}${RESTORE_PATH}" -type f -print -quit) ]]; then
+            echo "::warning::${to}${RESTORE_PATH}/ was already on disk before the fetch; nothing to restore"
             exit 0
           fi
 
@@ -117,15 +129,20 @@ jobs:
             echo "::error::restore snapshot ${RESTORE_SNAPSHOT} is not present in ${dir} (truncated out of history?); re-point RESTORE_SNAPSHOT at a commit that still carries ${RESTORE_PATH}/"
             exit 1
           fi
-          if [[ "$(git -C "${dir}" cat-file -t "${RESTORE_SNAPSHOT}:${RESTORE_PATH}" 2> /dev/null || true)" != "tree" ]]; then
-            echo "::error::restore snapshot ${RESTORE_SNAPSHOT} does not carry ${RESTORE_PATH}/ as a directory; fix RESTORE_SNAPSHOT"
+          from=""
+          if [[ "$(git -C "${dir}" cat-file -t "${RESTORE_SNAPSHOT}:raw" 2> /dev/null || true)" == "tree" ]]; then
+            from="raw/"
+          fi
+          if [[ "$(git -C "${dir}" cat-file -t "${RESTORE_SNAPSHOT}:${from}${RESTORE_PATH}" 2> /dev/null || true)" != "tree" ]]; then
+            echo "::error::restore snapshot ${RESTORE_SNAPSHOT} does not carry ${from}${RESTORE_PATH}/ as a directory; fix RESTORE_SNAPSHOT"
             exit 1
           fi
 
-          # Restore to both the index and the worktree so the recovered tree
-          # is committed even if the later Commit step's staging changes.
-          git -C "${dir}" restore --staged --worktree --source="${RESTORE_SNAPSHOT}" -- "${RESTORE_PATH}"
-          echo "restored $(git -C "${dir}" ls-files -- "${RESTORE_PATH}" | wc -l) file(s) under ${RESTORE_PATH}/ from ${RESTORE_SNAPSHOT}"
+          # Write the tree out and stage it, so the recovered tree is committed
+          # even if the later Commit step's staging changes.
+          git -C "${dir}" archive --format=tar --prefix="${to}" "${RESTORE_SNAPSHOT}:${from}" -- "${RESTORE_PATH}" | tar -x -C "${dir}"
+          git -C "${dir}" add -- "${to}${RESTORE_PATH}"
+          echo "restored $(git -C "${dir}" ls-files -- "${to}${RESTORE_PATH}" | wc -l) file(s) under ${to}${RESTORE_PATH}/ from ${from}${RESTORE_PATH}/ of ${RESTORE_SNAPSHOT}"
 
       - name: Commit
         uses: vulsio/vuls-data-db/.github/actions/commit@main
