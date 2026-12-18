@@ -32,6 +32,7 @@
     "name": "5.2.3790",
     "comment": "Windows XP, Windows Server 2003, Windows Embedded POSReady 2009. sharded by product version, because a supersedence chain stays inside one version -- 405 of the 53473 supersededby edges cross a version boundary, measured over the whole graph at once rather than per family -- and a chain split across shards is walked twice. Mixed provenance: seeds from the wsusscn2 snapshot, from supersedes lists, and from advisories that name a KB neither carries.",
     "target": [
+      "KB000000",
       "KB309521",
       "KB315000",
       "KB320920",
