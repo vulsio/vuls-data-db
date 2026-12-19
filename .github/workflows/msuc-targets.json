@@ -1558,6 +1558,7 @@
     "name": "6.3.9600",
     "comment": "Windows 8.1, Windows Server 2012 R2. sharded by product version, because a supersedence chain stays inside one version -- 405 of the 53473 supersededby edges cross a version boundary, measured over the whole graph at once rather than per family -- and a chain split across shards is walked twice. Mixed provenance: seeds from the wsusscn2 snapshot, from supersedes lists, from advisories that name a KB neither carries, and from servicing articles that name a KB no other input carries.",
     "target": [
+      "KB973825",
       "KB2862152",
       "KB2868626",
       "KB2876331",
