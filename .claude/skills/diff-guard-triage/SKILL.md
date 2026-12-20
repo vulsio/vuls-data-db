@@ -1,6 +1,6 @@
 ---
 name: diff-guard-triage
-description: "Triage a failed per-source guard on vulsio/vuls-data-db (a `guard <source>@main` or `guard <source>@nightly` job whose diff guard — vuls diff detection / vuls diff db — failed), or a DB workflow run from before the per-source guard whose diff-guard step failed. Classify the cause as upstream-driven, orchestration-driven, extractor-driven, vuls2-builder-driven, or threshold-only, and cite a smoking-gun raw/extracted diff. Trigger when the user pastes a failed vuls-data-db guard job, Extract All run or DB run URL and asks why it failed or to investigate upstream/raw/extracted changes."
+description: "Triage a failed per-source guard on vulsio/vuls-data-db (a `guard <source>@main` or `guard <source>@nightly` job whose diff guard — vuls diff detection / vuls diff db — failed), or a DB workflow run from before the per-source guard whose diff-guard step failed. Classify the cause as upstream-driven, orchestration-driven, extractor-driven, vuls2-builder-driven, or threshold-only, and cite a smoking-gun raw/extracted diff. Trigger when the user pastes a failed vuls-data-db guard job, Pipelines (or, from before it, Extract All) run or DB run URL and asks why it failed or to investigate upstream/raw/extracted changes."
 ---
 
 # Diff guard triage
@@ -20,7 +20,7 @@ Each DB is built from a lock in `vulsio/vuls-nightly-db` and has no DB-side diff
 
 | What failed | Lock | DB | Extracted branch |
 | --- | --- | --- | --- |
-| `guard <source>@main / guard 0` job, in `Extract All` or a hand-dispatched extract | `db-0.lock.json` | `:0` and `:latest`, built by `db-main.yml` (workflow name **DB**) | `main` |
+| `guard <source>@main / guard 0` job, in `Pipelines` (`Extract All` before it) or a hand-dispatched extract | `db-0.lock.json` | `:0` and `:latest`, built by `db-main.yml` (workflow name **DB**) | `main` |
 | `guard <source>@nightly / guard nightly` job | `db-nightly.lock.json` | `:nightly`, built by `db-nightly.yml` (workflow name **DB(Nightly)**) | `nightly` |
 
 A failed **DB** or **DB(Nightly)** run is not a diff-guard failure: it built what its lock says and failed on that (a commit the build cannot add, a commit truncated away). Read its log; this skill does not apply.

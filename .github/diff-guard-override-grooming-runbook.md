@@ -17,8 +17,8 @@ guard: `db-main.yml` (workflow name `DB`, published as `:0` and `:latest`)
 builds from `db-0.lock.json` and `db-nightly.yml` (`DB(Nightly)`, `:nightly`)
 from `db-nightly.lock.json`, both in `vulsio/vuls-nightly-db`, and a lock's
 rows are moved by the guard of the branch they name. A guard that fails shows
-up as a `guard <source>@main` or `guard <source>@nightly` job in `Extract
-All` (or in a hand-dispatched extract run), and its row stays where it was
+up as a `guard <source>@main` or `guard <source>@nightly` job in
+`Pipelines` (or in a hand-dispatched extract run), and its row stays where it was
 until a later extract passes or an operator moves it with `approve.yml`.
 
 Each guard builds two small DBs that hold only the source under test (or its
@@ -65,19 +65,25 @@ lose its `removed` one.
 ## Step 1 — Collect the guard jobs
 
 Window: the trailing ~2 months from today. Metadata only (cheap). The guards
-run inside the extract workflows; almost all of them in `Extract All`, a few
-in extracts dispatched by hand:
+run inside the extract workflows; almost all of them in `Pipelines`, a few
+in extracts dispatched by hand. `Pipelines` runs 18 times a day, so two months
+take over 1,000 runs, and the API returns at most 1,000 runs for a `created`
+filter: query one month at a time. Until the window starts after `Pipelines`
+replaced `Extract All`, the guards before the switch are in `extract-all.yml`
+and `extract-nvd-cve.yml` runs:
 
 ```
-for w in extract-all.yml extract-main.yml extract-nvd-cve.yml extract-redhat-rhel-csaf-or-vex.yml; do
-  gh run list --workflow "$w" --created '>=<YYYY-MM-DD>' --limit 400 \
-    --json databaseId,conclusion,createdAt,workflowName
+for w in pipelines.yml extract-main.yml extract-redhat.yml extract-redhat-rhel-csaf-or-vex.yml extract-all.yml extract-nvd-cve.yml; do
+  for m in '<YYYY-MM-DD>..<YYYY-MM-DD>' '<YYYY-MM-DD>..<YYYY-MM-DD>'; do
+    gh run list --workflow "$w" --created "$m" --limit 1000 \
+      --json databaseId,conclusion,createdAt,workflowName
+  done
 done
 gh api --paginate "repos/vulsio/vuls-data-db/actions/runs/<run-id>/jobs?per_page=100" \
   --jq '.jobs[] | select(.name | test("guard .*@(main|nightly) / guard ")) | {name, conclusion, id}'
 ```
 
-(`gh run view <run-id> --json jobs` works for a small run; an `Extract All`
+(`gh run view <run-id> --json jobs` works for a small run; a `Pipelines`
 run has a few hundred jobs and needs the paginated API.) A source whose
 extracted head is already the lock's commit ("already at" in `plan`), a held
 row, and a source that is in no lock get a `plan` job only: their `guard` job

@@ -1,0 +1,175 @@
+name: Pipelines
+
+run-name: "Pipelines (${{ github.event.schedule || inputs.sources }}${{ inputs.fast && ', fast' || '' }})"
+
+# Runs every source in sources.json through its own pipeline
+# (source-pipeline.yml): fetch, extract (nightly, then main), archive
+# alongside the extracts, and truncate after them. A source moves on as soon
+# as its own fetch is done, instead of waiting for every other source.
+#
+# sources.json holds one object per source, for vuls-data-raw-<name> and
+# vuls-data-extracted-<name>:
+#   name     the source
+#   every    its tier, i.e. which cron below runs it; absent when nothing
+#            about the source runs any more, or when it has "in"
+#   fetch    absent: fetch-main.yml; "<kind>": fetch-<kind>.yml, run by the
+#            fetch-<kind> job in source-pipeline.yml; "frozen": the raw
+#            repository is kept as it is; "none": there is no raw repository
+#   extract  the vuls-data-update branches to extract with; "frozen": the
+#            extracted repository is kept as it is; absent: there is none
+#   reads    other raw sources the extractor takes after the source's own, as
+#            they stand when it starts; their pipelines are not waited for,
+#            except a source that runs in this one's ("in" below)
+#   rhel     true: also derive vuls-data-extracted-<name>-rhel, see
+#            extract-redhat.yml; "frozen": that repository is kept as it is
+#   archive  false: not archived by size; epss is split by year in
+#            archive-epss.yml instead
+#   in       the source whose pipeline fetches and archives this one, before
+#            that source's extract, which reads it: an NVD CVE extract must
+#            not read a CPE Match older than its CVEs. The two are fetched
+#            the same way (fetch-main.yml or fetch-nvd-api.yml); naming this
+#            source runs that pipeline
+# Backup All and Restore All take every repository listed, frozen or not.
+
+on:
+  schedule:
+    # One cron per tier, told apart by the minute; TIERS in the plan job maps
+    # each back to its tier.
+    - cron: "10 */2 * * *"
+    # The 6 h tier runs in the hours between the 12 h runs: those take about
+    # 55 job-hours of fetch and keep nearly all of the org's concurrent jobs
+    # busy for about 2 h, and most of the sources in the DB locks are 6 h.
+    - cron: "40 3,9,15,21 * * *"
+    - cron: "20 */12 * * *"
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: "Sources to run: names from sources.json, or tiers (e.g. 6h) for all of theirs, space-separated"
+        required: true
+        type: string
+      fast:
+        description: "Fetch and extract only, to get an upstream or extractor fix through quickly: skip the archive and the truncate, which the next scheduled run does"
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sources: ${{ steps.plan.outputs.sources }}
+    steps:
+      - name: Check out sources.json and source-pipeline.yml
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          sparse-checkout: |
+            .github/workflows/sources.json
+            .github/workflows/source-pipeline.yml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # Every run checks the whole list, not only what it runs: a source whose
+      # tier no cron runs, or whose fetcher no job in source-pipeline.yml
+      # calls, would quietly stop updating.
+      - name: Pick the sources to run
+        id: plan
+        env:
+          TIERS: |
+            {
+              "10 */2 * * *": "2h",
+              "40 3,9,15,21 * * *": "6h",
+              "20 */12 * * *": "12h"
+            }
+          SCHEDULE: ${{ github.event.schedule }}
+          REQUESTED: ${{ inputs.sources }}
+          FAST: ${{ inputs.fast == true }}
+        run: |
+          set -euo pipefail
+
+          for kind in $(jq -r '[.[].fetch // empty | select(IN("frozen", "none") | not)] | unique[]' .github/workflows/sources.json); do
+            if ! grep -qF "uses: ./.github/workflows/fetch-${kind}.yml" .github/workflows/source-pipeline.yml; then
+              echo "::error::no job in source-pipeline.yml fetches with fetch-${kind}.yml"
+              exit 1
+            fi
+          done
+
+          sources=$(jq -c --argjson tiers "${TIERS}" --arg schedule "${SCHEDULE}" --arg requested "${REQUESTED}" --argjson fast "${FAST}" '
+            def fetched: (.fetch // "main") | IN("frozen", "none") | not;
+            def active: fetched or (.extract | type) == "array" or .rhel == true;
+
+            INDEX(.name) as $by
+            | map(select(.in) | select(
+                .every != null
+                or ($by[.in] | . == null or .in != null or (.every | IN($tiers[]) | not))
+                or (.fetch // "main") != ($by[.in].fetch // "main")
+                or ((.fetch // "main") | IN("main", "nvd-api") | not)
+              ) | .name) as $misplaced
+            | if $misplaced != [] then error("\"in\" must name a source with a tier, fetched the same way, by fetch-main.yml or fetch-nvd-api.yml, and the source must have no tier: \($misplaced | join(", "))") else . end
+
+            | map(select(active and .in == null and (.every | IN($tiers[]) | not)) | .name) as $stranded
+            | if $stranded != [] then error("no cron runs \($stranded | join(", "))") else . end
+
+            | (if $schedule != "" then [$tiers[$schedule] // error("no tier runs on \"\($schedule)\"")]
+               else [$requested | splits("\\s+") | select(. != "")] end) as $words
+            | if $words == [] then error("no source or tier given") else . end
+            | ($words - map(.name, .every)) as $unknown
+            | if $unknown != [] then error("neither a source nor a tier in sources.json: \($unknown | join(", "))") else . end
+            | [.[] | select(active | not) | .name] as $inactive
+            | [$words[] | select(IN($inactive[]))] as $idle
+            | if $idle != [] then error("no pipeline runs \($idle | join(", ")): it is frozen and nothing extracts it") else . end
+
+            | . as $all
+            | map(select(active and .in == null) | .name as $name | [$all[] | select(.in == $name)] as $with
+                | select([.name, .every, $with[].name] | any(IN($words[]))) | {
+                name,
+                fetch: (.fetch // "main"),
+                main: ([.extract[]?] | index("main") != null),
+                nightly: ([.extract[]?] | index("nightly") != null),
+                rhel: (.rhel == true),
+                archive: (fetched and .archive != false and ($fast | not)),
+                truncate: ($fast | not),
+                with: [$with[].name],
+                with_archive: (if $fast then [] else [$with[] | select(.archive != false) | .name] end)
+              })
+          ' .github/workflows/sources.json)
+
+          jq -c 'map(.name)' <<< "${sources}"
+          echo "sources=${sources}" >> "$GITHUB_OUTPUT"
+
+  pipeline:
+    name: ${{ matrix.source.name }}
+    needs: [plan]
+    if: ${{ fromJSON(needs.plan.outputs.sources)[0] }}
+    strategy:
+      fail-fast: false
+      matrix:
+        source: ${{ fromJSON(needs.plan.outputs.sources) }}
+    # One pipeline per source at a time, whatever started it: a run that finds
+    # the source's previous one still going waits, and a third replaces the
+    # one waiting. The lock covers the whole pipeline, fetch included, so a
+    # fetch that outlasts the cron interval cannot let the next run's fetch in
+    # ahead of its own extract.
+    concurrency:
+      group: source-${{ matrix.source.name }}
+    uses: ./.github/workflows/source-pipeline.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      source: ${{ toJSON(matrix.source) }}
+    # The dedicated fetchers' API keys, and the guards' lock deploy key.
+    secrets: inherit
+
+  action-run-summary:
+    name: Action run summary
+    if: ${{ !cancelled() }}
+    needs: [pipeline]
+    uses: ./.github/workflows/action-run-summary.yml
+    permissions:
+      contents: read
+      actions: read

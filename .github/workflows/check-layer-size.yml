@@ -63,8 +63,12 @@ jobs:
 
       - name: Check Layer Size
         id: check
+        env:
+          REPOSITORY: ${{ inputs.repository }}
+          TAG: ${{ inputs.tag }}
+          MEDIA_TYPE: ${{ inputs.media-type }}
         run: |
-          SIZE=$(vuls-data-update dotgit registry status ghcr.io/${{ inputs.repository }}:${{ inputs.tag }} | jq '.layers[] | select( .mediaType == "${{ inputs.media-type }}") | .size')
+          SIZE=$(vuls-data-update dotgit registry status "ghcr.io/${REPOSITORY}:${TAG}" | jq --arg mediaType "${MEDIA_TYPE}" '.layers[] | select(.mediaType == $mediaType) | .size')
           echo "repository size [KB]:" $(( ${SIZE} / 1024 ))
           echo "repository size [MB]:" $(( ${SIZE} / 1024 / 1024 ))
           if [ ${SIZE} -gt $((${{ inputs.threshold-mb }} * 1024 * 1024)) ]; then
