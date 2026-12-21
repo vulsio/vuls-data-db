@@ -86,9 +86,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          # When the conversion last ran is not recorded anywhere, and does not
-          # need to be: raw/ is written by that step and nothing else, so the
-          # commit that last touched it is the conversion.
+          # raw/ is written by the conversion and nothing else, so the commit
+          # that last touched it is the conversion -- unless a later one
+          # changed nothing, which is recorded below.
           base="$(git -C "$REPO" log -1 --format=%H -- raw/)"
           if [[ -z "$base" ]]; then
             {
@@ -140,6 +140,18 @@ jobs:
             exit 1
           fi
 
+          # A conversion can rightly change nothing: an input changed where the
+          # conversion does not read it (openssh-security's 8da8c9d edited the
+          # intro of security.html, above the list of entries), and the skill
+          # keeps every record byte for byte. That conversion leaves no commit
+          # on raw/, so nothing could clear this check. It is recorded instead
+          # as an empty commit with a "Conversion: unchanged" line, and is the
+          # base when it is newer than the last commit on raw/.
+          unchanged="$(git -C "$REPO" log -1 --format=%H --grep='^Conversion: unchanged$' "${base}..HEAD")"
+          if [[ -n "$unchanged" ]]; then
+            base="$unchanged"
+          fi
+
           # $PATHS is deliberately unquoted: it is a list of pathspecs.
           changed="$(git -C "$REPO" diff --name-only "${base}..HEAD" -- $PATHS)"
           if [[ -z "$changed" ]]; then
@@ -158,6 +170,11 @@ jobs:
             echo
             echo "Convert with the skill in the raw repository"
             echo "(\`.claude/skills/\`), commit \`raw/\`, and this goes green."
+            echo "If the conversion leaves \`raw/\` unchanged, record that instead:"
+            echo
+            echo '```sh'
+            echo "git commit --allow-empty -m 'chore(raw): convert; raw/ unchanged' -m 'Conversion: unchanged'"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
           echo "::error::${NAME}: conversion is stale; changed since ${base}: $(echo ${changed} | tr '\n' ' ')"
