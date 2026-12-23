@@ -26,8 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # The dispatch input is free text, and a source with a fetcher of its own
-      # can lose data to this one: anolis-oval's restores Anolis 8 when
-      # upstream serves it empty.
+      # can lose data to this one: amazon's restores Amazon Linux 2022,
+      # which upstream no longer serves.
       - name: Check the source is fetched by this workflow
         env:
           GH_TOKEN: ${{ github.token }}
